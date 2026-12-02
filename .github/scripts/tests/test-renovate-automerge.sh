@@ -4,7 +4,8 @@
 # Renovate, not by this repository's own code, so the test reads the JSON and
 # works out the verdict per update the way Renovate merges package rules: every
 # rule whose matchers all hold applies, a missing matcher matches anything, and
-# the last matching rule that sets automerge wins. A verdict is a decision of
+# the last matching rule that sets automerge wins, unless the last matching rule
+# that sets enabled switches the update off. A verdict is a decision of
 # the preset, so each case names the update it stands for. RENOVATE_PRESET_FILE
 # points the test at another copy of the preset and defaults to the file of this
 # repository. Run via run-tests.sh.
@@ -26,7 +27,9 @@ CONSUMER="magicsunday/webtrees-statistics"
 require_files_or_bail "renovate automerge tests" "${PRESET}"
 
 # The verdict of a preset for one update, true or false. An update without a
-# matching rule that sets automerge is not merged by Renovate.
+# matching rule that sets automerge is not merged by Renovate, and neither is an
+# update that the last matching rule that sets enabled switches off, because
+# Renovate opens no pull request for it.
 verdict() {
     local preset="$1" manager="$2" update_type="$3" dep_name="$4" datasource="${5:-}" repository="${6:-${CONSUMER}}"
 
@@ -45,7 +48,9 @@ verdict() {
         # package rule that sets automerge overrides it.
         (if $type == "lockFileMaintenance" then (.lockFileMaintenance.automerge // false) else false end) as $base
         | [.packageRules[] | select(applies) | select(has("automerge")) | .automerge] as $set
-        | if ($set | length) > 0 then $set[-1] else $base end
+        | [.packageRules[] | select(applies) | select(has("enabled")) | .enabled] as $enabled
+        | if (($enabled | length) > 0) and ($enabled[-1] == false) then false
+          elif ($set | length) > 0 then $set[-1] else $base end
     ' "${preset}"
 }
 
@@ -79,16 +84,22 @@ check false npm major "${CODING_STANDARD}" github-tags "a major update of the co
 check true npm minor "${CHART_LIB}" github-tags "a minor update of the chart library pin"
 check false npm major "${CHART_LIB}" github-tags "a major update of the chart library pin"
 
-# Docker images: a new digest and the first pin of a digest merge by
-# themselves, a new tag does not.
+# Docker images: a new digest, the first pin of a digest and a patch or minor update
+# of a tag merge by themselves, a major update of a tag does not. The php image
+# merges on a patch update only.
 check true docker digest "${TOOLING_IMAGE}" docker "a new digest of the tooling image"
 check true docker pinDigest "${TOOLING_IMAGE}" docker "a pinned digest update of the tooling image"
-check false docker minor "${TOOLING_IMAGE}" docker "a minor update of the tooling image"
+check true docker patch "${TOOLING_IMAGE}" docker "a patch update of the tooling image"
+check true docker minor "${TOOLING_IMAGE}" docker "a minor update of the tooling image"
 check false docker major "${TOOLING_IMAGE}" docker "a major update of the tooling image"
 check false docker pin "${TOOLING_IMAGE}" docker "a pin update of the tooling image"
 check true docker digest mysql docker "a new digest of another image"
 check true docker pinDigest mysql docker "a pinned digest update of another image"
+check true docker patch mysql docker "a patch update of another image"
+check true docker minor mysql docker "a minor update of another image"
+check false docker major mysql docker "a major update of another image"
 check true docker digest php docker "a new digest of the php image"
+check true docker patch php docker "a patch update of the php image"
 check false docker minor php docker "a minor update of the php image"
 check false docker major php docker "a major update of the php image"
 
@@ -102,11 +113,12 @@ check true pip-compile patch semgrep pypi "a patch update of a pip-compile closu
 check true pip-compile minor semgrep pypi "a minor update of a pip-compile closure"
 check false pip-compile major semgrep pypi "a major update of a pip-compile closure"
 
-# The tooling image digest and its initial pin stay manual in the repository of the shared workflows.
-assert_eq "a new digest of the tooling image in the shared workflow repository: merged by Renovate is false" false \
-    "$(verdict "${PRESET}" docker digest "${TOOLING_IMAGE}" docker "magicsunday/.github")"
-assert_eq "a pinned digest update of the tooling image in the shared workflow repository: merged by Renovate is false" false \
-    "$(verdict "${PRESET}" docker pinDigest "${TOOLING_IMAGE}" docker "magicsunday/.github")"
+# The tooling image stays manual in the repository of the shared workflows, whatever
+# the update type below a major one.
+for shared_update in digest pinDigest patch minor; do
+    assert_eq "a ${shared_update} update of the tooling image in the shared workflow repository: merged by Renovate is false" false \
+        "$(verdict "${PRESET}" docker "${shared_update}" "${TOOLING_IMAGE}" docker "magicsunday/.github")"
+done
 
 # The weekly lock file refresh has its own switch, which the closures of pip follow
 # like the others.
@@ -135,7 +147,7 @@ assert_eq "without the Composer rule a Composer patch update is not merged by Re
     "$(verdict "${mutated_preset}" composer patch vendor/package packagist)"
 
 # The Docker digest rule names no package, so the rule of the tooling image stays.
-drop_rule '{"matchDatasources": ["docker"], "matchUpdateTypes": ["digest", "pinDigest"], "matchPackageNames": []}'
+drop_rule '{"matchDatasources": ["docker"], "matchUpdateTypes": ["digest", "pinDigest", "patch", "minor"], "matchPackageNames": []}'
 assert_eq "without the Docker digest rule a digest of the php image is not merged by Renovate" false \
     "$(verdict "${mutated_preset}" docker digest php docker)"
 assert_eq "without the Docker digest rule a digest of the tooling image is still merged by Renovate" true \

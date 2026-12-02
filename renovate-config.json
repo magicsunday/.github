@@ -172,13 +172,15 @@
             "groupName": "webtrees-chart-lib"
         },
         {
-            "description": "A new digest of a Docker image and the first pin of a digest merge by themselves once the required checks pass. A digest update leaves the tag as it is and a pin freezes the digest that the tag has now, and the build and the tests of the consumer run with the pinned image, so a green check says as much here as for the tooling image below. A move to another tag stays with a human. The rules for the tooling image come after this one, so the exception of the shared workflow repository still wins.",
+            "description": "A new digest of a Docker image, the first pin of a digest and a patch or minor update of a tag merge by themselves once the checks pass. A digest update leaves the tag as it is, a pin freezes the digest that the tag has now, and the build and the tests of the consumer run with the new image. A major update of a tag stays with a human. The php image keeps its minor and major updates switched off through its own rule, and the rules for the tooling image come after this one, so they still win.",
             "matchDatasources": [
                 "docker"
             ],
             "matchUpdateTypes": [
                 "digest",
-                "pinDigest"
+                "pinDigest",
+                "patch",
+                "minor"
             ],
             "automerge": true
         },
@@ -193,7 +195,7 @@
             "groupName": "tooling-image"
         },
         {
-            "description": "A new digest of the tooling image merges by itself once the required checks pass. The catalogue checks run with the new image. The bundle check does not guard against a changed image on a pull request of Renovate, because the bundle job commits the rebuilt files to that branch. A new tag of the image stays with a human.",
+            "description": "A new digest of the tooling image merges by itself once the required checks pass. The catalogue checks run with the new image. The bundle check does not guard against a changed image on a pull request of Renovate, because the bundle job commits the rebuilt files to that branch. A major update of the tag stays with a human.",
             "matchDatasources": [
                 "docker"
             ],
@@ -206,7 +208,7 @@
             "automerge": true
         },
         {
-            "description": "The digest and the initial pin of the tooling image stay with a human in this repository. Its required checks do not run the image, and the default of the shared workflows reaches every consumer at once, while in a consumer the catalogue checks run with the new image before the merge. This rule comes after the ones above so that it wins.",
+            "description": "Every update of the tooling image below a major one stays with a human in this repository. Its required checks do not run the image, and the default of the shared workflows reaches every consumer at once, while in a consumer the catalogue checks run with the new image before the merge. This rule comes after the ones above so that it wins.",
             "matchRepositories": [
                 "magicsunday/.github"
             ],
@@ -218,7 +220,9 @@
             ],
             "matchUpdateTypes": [
                 "digest",
-                "pinDigest"
+                "pinDigest",
+                "patch",
+                "minor"
             ],
             "automerge": false
         },
