@@ -11,7 +11,7 @@
 # No `set -e`, because a failing assertion must be counted and not abort the run.
 set -uo pipefail
 
-SCRIPT_DIR="$(cd "${BASH_SOURCE[0]%/*}" && pwd)" || exit 1
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 1
 # shellcheck source=lib/harness.sh
 source "${SCRIPT_DIR}/lib/harness.sh"
 
@@ -36,5 +36,20 @@ broad_rules="$(jq '[.packageRules[]
         and ((((.matchManagers // []) | index("composer")) != null and ((.matchDepNames // []) | length) == 0)
             or (((.matchDatasources // []) | index("docker")) != null and ((.matchPackageNames // []) | length) == 0)))] | length' "${PRESET}")"
 assert_eq "no rule switches off all composer dependencies or all Docker images" 0 "${broad_rules}"
+
+# Rules are merged in order and the later one wins, so a rule that sets `enabled`
+# to true after the two above could switch the php requirement or the php image
+# on again. The preset has no such rule, and the control shows that one appended
+# to a copy is seen.
+switched_on_rules() {
+    jq '[.packageRules[] | select(.enabled == true)] | length' "$1"
+}
+assert_eq "no rule switches anything on" 0 "$(switched_on_rules "${PRESET}")"
+
+appended_preset="$(mktemp)" || exit 1
+trap 'rm -f "${appended_preset}"' EXIT
+jq '.packageRules += [{"matchManagers": ["composer"], "matchDepNames": ["php"], "enabled": true}]' \
+    "${PRESET}" >"${appended_preset}"
+assert_eq "a rule that switches the php requirement on again is seen" 1 "$(switched_on_rules "${appended_preset}")"
 
 report_and_exit "renovate php rule tests"
