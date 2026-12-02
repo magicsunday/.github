@@ -95,6 +95,30 @@
             "enabled": false
         },
         {
+            "description": "The php requirement of a composer.json is the supported range of the package, and Renovate would replace it by the newest release and stop the installation on every other PHP version. A human moves it.",
+            "matchManagers": [
+                "composer"
+            ],
+            "matchDepNames": [
+                "php"
+            ],
+            "enabled": false
+        },
+        {
+            "description": "The Docker tag of the php image decides the runtime that a repository tests against, so a major or minor move is a decision of a human. Digests and patch updates stay with Renovate.",
+            "matchDatasources": [
+                "docker"
+            ],
+            "matchPackageNames": [
+                "php"
+            ],
+            "matchUpdateTypes": [
+                "major",
+                "minor"
+            ],
+            "enabled": false
+        },
+        {
             "description": "The shared workflows of this repository are called with the @main ref by policy, so they stay unpinned and a change of a shared workflow reaches every consumer at once. Every other action keeps its digest pin.",
             "matchManagers": [
                 "github-actions"
