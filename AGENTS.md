@@ -52,15 +52,15 @@ The public profile page at `github.com/magicsunday` is **not** rendered from her
   The manager reads the compile command from the header that `pip-compile` writes
   into each `.txt`, so keep that header as `pip-compile` writes it, with the
   default header and every source file named in the command.
-  These bumps are not auto-merged. The automerge rules of the Renovate preset cover
-  GitHub Actions updates, npm and Composer patch and minor updates, the digest and the first
+  The automerge rules of the Renovate preset cover GitHub Actions updates, npm,
+  Composer and `pip-compile` patch and minor updates, the digest and the first
   pin of a digest of Docker images (the tooling image in this repository excepted) and the
-  weekly lock file refresh, and none of
-  them matches a `pip-compile` bump or the refresh of its closures. (The rule is
+  weekly lock file refresh, the refresh of the `pip-compile` closures included. A major
+  bump of a tool stays with a person. (The rule is
   about what a workflow installs *itself*: a SHA-pinned action that brings its own
   binary, as `zizmor.yml` does, already has its version tracked by the
   `github-actions` manager.)
-  Before merging such a pull request by hand:
+  Before merging a major bump by hand:
   - Read the release notes of the bumped tool, looking for a changed default or a
     removed option the gate relies on.
   - Check that the jobs installing the bumped closure passed on the pull request.
