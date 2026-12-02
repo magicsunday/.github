@@ -172,6 +172,17 @@
             "groupName": "webtrees-chart-lib"
         },
         {
+            "description": "A new digest of a Docker image and the first pin of a digest merge by themselves once the required checks pass. A digest update leaves the tag as it is and a pin freezes the digest that the tag has now, and the build and the tests of the consumer run with the pinned image, so a green check says as much here as for the tooling image below. A move to another tag stays with a human. The rules for the tooling image come after this one, so the exception of the shared workflow repository still wins.",
+            "matchDatasources": [
+                "docker"
+            ],
+            "matchUpdateTypes": [
+                "digest",
+                "pinDigest"
+            ],
+            "automerge": true
+        },
+        {
             "description": "Every reference to the tooling image moves in one pull request, so the local build and CI keep using the same image.",
             "matchDatasources": [
                 "docker"
@@ -195,7 +206,7 @@
             "automerge": true
         },
         {
-            "description": "The digest of the tooling image stays with a human in this repository. Its required checks do not run the image, and the default of the shared workflows reaches every consumer at once, while in a consumer the catalogue checks run with the new image before the merge. This rule comes after the one above so that it wins.",
+            "description": "The digest and the initial pin of the tooling image stay with a human in this repository. Its required checks do not run the image, and the default of the shared workflows reaches every consumer at once, while in a consumer the catalogue checks run with the new image before the merge. This rule comes after the ones above so that it wins.",
             "matchRepositories": [
                 "magicsunday/.github"
             ],
@@ -206,7 +217,8 @@
                 "ghcr.io/magicsunday/webtrees-docker-module-base"
             ],
             "matchUpdateTypes": [
-                "digest"
+                "digest",
+                "pinDigest"
             ],
             "automerge": false
         },
