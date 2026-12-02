@@ -79,14 +79,18 @@ check false npm major "${CODING_STANDARD}" github-tags "a major update of the co
 check true npm minor "${CHART_LIB}" github-tags "a minor update of the chart library pin"
 check false npm major "${CHART_LIB}" github-tags "a major update of the chart library pin"
 
-# The tooling image: a new digest merges by itself, a new tag does not, and
-# another image never does.
+# Docker images: a new digest and the first pin of a digest merge by
+# themselves, a new tag does not.
 check true docker digest "${TOOLING_IMAGE}" docker "a new digest of the tooling image"
+check true docker pinDigest "${TOOLING_IMAGE}" docker "a pinned digest update of the tooling image"
 check false docker minor "${TOOLING_IMAGE}" docker "a minor update of the tooling image"
 check false docker major "${TOOLING_IMAGE}" docker "a major update of the tooling image"
 check false docker pin "${TOOLING_IMAGE}" docker "a pin update of the tooling image"
-check false docker pinDigest "${TOOLING_IMAGE}" docker "a pinned digest update of the tooling image"
-check false docker digest mysql docker "a new digest of another image"
+check true docker digest mysql docker "a new digest of another image"
+check true docker pinDigest mysql docker "a pinned digest update of another image"
+check true docker digest php docker "a new digest of the php image"
+check false docker minor php docker "a minor update of the php image"
+check false docker major php docker "a major update of the php image"
 
 # Composer: patch and minor merge by themselves, majors do not.
 check true composer patch vendor/package packagist "a patch update of a Composer package"
@@ -97,9 +101,11 @@ check false composer major vendor/package packagist "a major update of a Compose
 check false pip-compile patch semgrep pypi "a patch update of a pip-compile closure"
 check false pip-compile minor semgrep pypi "a minor update of a pip-compile closure"
 
-# The tooling image digest stays manual in the repository of the shared workflows.
+# The tooling image digest and its initial pin stay manual in the repository of the shared workflows.
 assert_eq "a new digest of the tooling image in the shared workflow repository: merged by Renovate is false" false \
     "$(verdict "${PRESET}" docker digest "${TOOLING_IMAGE}" docker "magicsunday/.github")"
+assert_eq "a pinned digest update of the tooling image in the shared workflow repository: merged by Renovate is false" false \
+    "$(verdict "${PRESET}" docker pinDigest "${TOOLING_IMAGE}" docker "magicsunday/.github")"
 
 # The weekly lock file refresh has its own switch, and the closures of pip stay manual.
 check true npm lockFileMaintenance "" "" "the weekly refresh of an npm lock file"
@@ -120,5 +126,13 @@ jq '.packageRules |= map(select(((.matchManagers // []) == ["composer"]) and ((.
     "${PRESET}" >"${mutated_preset}"
 assert_eq "without the Composer rule a Composer patch update is not merged by Renovate" false \
     "$(verdict "${mutated_preset}" composer patch vendor/package packagist)"
+
+# And for the Docker digest rule, which must not take the rule of the tooling image with it.
+jq '.packageRules |= map(select(((.matchDatasources // []) == ["docker"]) and ((.matchUpdateTypes // []) == ["digest", "pinDigest"]) and ((.matchPackageNames // []) == []) | not))' \
+    "${PRESET}" >"${mutated_preset}"
+assert_eq "without the Docker digest rule a digest of the php image is not merged by Renovate" false \
+    "$(verdict "${mutated_preset}" docker digest php docker)"
+assert_eq "without the Docker digest rule a digest of the tooling image is still merged by Renovate" true \
+    "$(verdict "${mutated_preset}" docker digest "${TOOLING_IMAGE}" docker)"
 
 report_and_exit "renovate automerge tests"
