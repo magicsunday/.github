@@ -174,6 +174,13 @@ assert_eq "the presets in extends are the reviewed ones" \
     '["config:recommended","docker:pinDigests","helpers:pinGitHubActionDigests",":disableDependencyDashboard"]' \
     "$(jq -c '.extends' "${PRESET}")"
 
+# The commit of the bundle job on a Renovate branch must not count as a manual
+# edit, so its author is listed. The list is pinned exactly, because a further
+# author would let that person's commits through unnoticed.
+assert_eq "the authors whose commits do not hold back a merge are the bundle job only" \
+    '["41898282+github-actions[bot]@users.noreply.github.com"]' \
+    "$(jq -c '.gitIgnoredAuthors' "${PRESET}")"
+
 # The refresh of a lock file is off unless its block switches it on.
 jq --indent 4 '.lockFileMaintenance.enabled = false' "${PRESET}" >"${mutated_preset}"
 assert_eq "a switched off refresh of an npm lock file is not merged by Renovate" false \

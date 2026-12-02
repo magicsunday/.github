@@ -14,6 +14,9 @@
     "minimumReleaseAge": "7 days",
     "prConcurrentLimit": 5,
     "platformAutomerge": false,
+    "gitIgnoredAuthors": [
+        "41898282+github-actions[bot]@users.noreply.github.com"
+    ],
     "vulnerabilityAlerts": {
         "description": "A pull request for a known vulnerability carries its own label, so it stands out from the weekly updates.",
         "labels": [
@@ -143,7 +146,7 @@
             "automerge": true
         },
         {
-            "description": "Patch and minor updates of npm packages merge by themselves once the required checks pass and the age wait is over. Renovate performs the merge itself, for the reason given for GitHub Actions. The age wait applies where the registry gives a release date, and the git tag pins of the account are taken without it, see the rule for pins by git tag. Major updates stay with a human. An update that changes a committed bundle gets a commit of the bundle job on its branch. Renovate may treat that as a manual edit of the branch and leave the pull request open for a person, and the rules here do not decide that.",
+            "description": "Patch and minor updates of npm packages merge by themselves once the required checks pass and the age wait is over. Renovate performs the merge itself, for the reason given for GitHub Actions. The age wait applies where the registry gives a release date, and the git tag pins of the account are taken without it, see the rule for pins by git tag. Major updates stay with a human. An update that changes a committed bundle gets a commit of the bundle job on its branch. The author of that commit is listed in gitIgnoredAuthors, so the commit does not hold back the merge.",
             "matchManagers": [
                 "npm"
             ],
