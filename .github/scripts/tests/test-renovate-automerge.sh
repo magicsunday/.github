@@ -116,20 +116,24 @@ check false pip-compile lockFileMaintenance "" "" "the weekly refresh of the pip
 # A copy without the npm rule must lose the merge of an npm patch update.
 mutated_preset="$(mktemp)" || exit 1
 trap 'rm -f "${mutated_preset}"' EXIT
-jq '.packageRules |= map(select(((.matchManagers // []) == ["npm"]) and ((.matchUpdateTypes // []) == ["patch", "minor"]) | not))' \
-    "${PRESET}" >"${mutated_preset}"
+# Writes a copy of the preset without the package rules whose matchers equal the
+# given JSON object. A matcher that the rule leaves out counts as an empty list.
+drop_rule() {
+    jq --argjson match "$1" '.packageRules |= map(select(
+        . as $rule | ($match | to_entries | all(.[]; ($rule[.key] // []) == .value)) | not))' \
+        "${PRESET}" >"${mutated_preset}"
+}
+
+drop_rule '{"matchManagers": ["npm"], "matchUpdateTypes": ["patch", "minor"]}'
 assert_eq "without the npm rule an npm patch update is not merged by Renovate" false \
     "$(verdict "${mutated_preset}" npm patch rollup npm)"
 
-# The same for the Composer rule.
-jq '.packageRules |= map(select(((.matchManagers // []) == ["composer"]) and ((.matchUpdateTypes // []) == ["patch", "minor"]) | not))' \
-    "${PRESET}" >"${mutated_preset}"
+drop_rule '{"matchManagers": ["composer"], "matchUpdateTypes": ["patch", "minor"]}'
 assert_eq "without the Composer rule a Composer patch update is not merged by Renovate" false \
     "$(verdict "${mutated_preset}" composer patch vendor/package packagist)"
 
-# And for the Docker digest rule, which must not take the rule of the tooling image with it.
-jq '.packageRules |= map(select(((.matchDatasources // []) == ["docker"]) and ((.matchUpdateTypes // []) == ["digest", "pinDigest"]) and ((.matchPackageNames // []) == []) | not))' \
-    "${PRESET}" >"${mutated_preset}"
+# The Docker digest rule names no package, so the rule of the tooling image stays.
+drop_rule '{"matchDatasources": ["docker"], "matchUpdateTypes": ["digest", "pinDigest"], "matchPackageNames": []}'
 assert_eq "without the Docker digest rule a digest of the php image is not merged by Renovate" false \
     "$(verdict "${mutated_preset}" docker digest php docker)"
 assert_eq "without the Docker digest rule a digest of the tooling image is still merged by Renovate" true \
