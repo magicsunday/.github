@@ -88,8 +88,12 @@ check false docker pin "${TOOLING_IMAGE}" docker "a pin update of the tooling im
 check false docker pinDigest "${TOOLING_IMAGE}" docker "a pinned digest update of the tooling image"
 check false docker digest mysql docker "a new digest of another image"
 
+# Composer: patch and minor merge by themselves, majors do not.
+check true composer patch vendor/package packagist "a patch update of a Composer package"
+check true composer minor vendor/package packagist "a minor update of a Composer package"
+check false composer major vendor/package packagist "a major update of a Composer package"
+
 # What the preset does not name stays with a person.
-check false composer patch vendor/package packagist "a patch update of a Composer package"
 check false pip-compile patch semgrep pypi "a patch update of a pip-compile closure"
 check false pip-compile minor semgrep pypi "a minor update of a pip-compile closure"
 
@@ -110,5 +114,11 @@ jq '.packageRules |= map(select(((.matchManagers // []) == ["npm"]) and ((.match
     "${PRESET}" >"${mutated_preset}"
 assert_eq "without the npm rule an npm patch update is not merged by Renovate" false \
     "$(verdict "${mutated_preset}" npm patch rollup npm)"
+
+# The same for the Composer rule.
+jq '.packageRules |= map(select(((.matchManagers // []) == ["composer"]) and ((.matchUpdateTypes // []) == ["patch", "minor"]) | not))' \
+    "${PRESET}" >"${mutated_preset}"
+assert_eq "without the Composer rule a Composer patch update is not merged by Renovate" false \
+    "$(verdict "${mutated_preset}" composer patch vendor/package packagist)"
 
 report_and_exit "renovate automerge tests"

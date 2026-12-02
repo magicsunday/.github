@@ -53,7 +53,7 @@ The public profile page at `github.com/magicsunday` is **not** rendered from her
   into each `.txt`, so keep that header as `pip-compile` writes it, with the
   default header and every source file named in the command.
   These bumps are not auto-merged. The automerge rules of the Renovate preset cover
-  GitHub Actions updates, npm patch and minor updates, the digest of the tooling
+  GitHub Actions updates, npm and Composer patch and minor updates, the digest of the tooling
   image in the consumer repositories and the weekly lock file refresh, and none of
   them matches a `pip-compile` bump or the refresh of its closures. (The rule is
   about what a workflow installs *itself*: a SHA-pinned action that brings its own

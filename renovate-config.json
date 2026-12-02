@@ -154,6 +154,17 @@
             "automerge": true
         },
         {
+            "description": "Patch and minor updates of Composer packages merge by themselves once the required checks pass and the age wait is over. Every consumer of these packages is a repository of this account, and the build resolves the newest release inside the allowed range each time, so a green check says as much here as for npm. A new lower bound that breaks a consumer shows up there and is fixed there. Major updates stay with a human.",
+            "matchManagers": [
+                "composer"
+            ],
+            "matchUpdateTypes": [
+                "patch",
+                "minor"
+            ],
+            "automerge": true
+        },
+        {
             "description": "The chart library bundle is baked into the committed minified files at build time, so it arrives as its own pull request that carries the rebuilt bundle.",
             "matchDepNames": [
                 "@magicsunday/webtrees-chart-lib"
