@@ -6,8 +6,11 @@
 # rule whose matchers all hold applies, a missing matcher matches anything, and
 # the last matching rule that sets automerge wins, unless the last matching rule
 # that sets enabled switches the update off. A verdict is a decision of
-# the preset, so each case names the update it stands for. RENOVATE_PRESET_FILE
-# points the test at another copy of the preset and defaults to the file of this
+# the preset, so each case names the update it stands for. The model reads the
+# rules of this file and its lock file refresh and nothing else. Settings of an
+# inherited preset are out of its reach, so the list of presets that this file
+# extends is pinned and a change of it is a decision. RENOVATE_PRESET_FILE points
+# the test at another copy of the preset and defaults to the file of this
 # repository. Run via run-tests.sh.
 #
 # No `set -e`, because a failing assertion must be counted and not abort the run.
@@ -44,9 +47,13 @@ verdict() {
             and listed("matchPackageNames"; $dep)
             and listed("matchDatasources"; $datasource)
             and listed("matchRepositories"; $repository);
-        # The switch of the lock file refresh is the base of that update type, a
-        # package rule that sets automerge overrides it.
-        (if $type == "lockFileMaintenance" then (.lockFileMaintenance.automerge // false) else false end) as $base
+        # The switch of the lock file refresh, enabled and automerge together, is the
+        # base of that update type, a package rule that sets automerge overrides it.
+        # The refresh is off unless the block switches it on, and `//` would turn a
+        # false into the default, so the key is tested.
+        (if $type == "lockFileMaintenance"
+            then ((.lockFileMaintenance // {}) | (if has("enabled") then .enabled else false end) and (.automerge // false))
+            else false end) as $base
         | [.packageRules[] | select(applies) | select(has("automerge")) | .automerge] as $set
         | [.packageRules[] | select(applies) | select(has("enabled")) | .enabled] as $enabled
         | if (($enabled | length) > 0) and ($enabled[-1] == false) then false
@@ -113,11 +120,19 @@ check true pip-compile patch semgrep pypi "a patch update of a pip-compile closu
 check true pip-compile minor semgrep pypi "a minor update of a pip-compile closure"
 check false pip-compile major semgrep pypi "a major update of a pip-compile closure"
 
+# The pins that a custom regex manager reads from a workflow file are updates of
+# the same image, so the Docker rules apply whatever the manager is.
+check true custom.regex digest "${TOOLING_IMAGE}" docker "a digest of the tooling image in a workflow file"
+check true custom.regex patch "${TOOLING_IMAGE}" docker "a patch update of the tooling image in a workflow file"
+check false custom.regex major "${TOOLING_IMAGE}" docker "a major update of the tooling image in a workflow file"
+
 # The tooling image stays manual in the repository of the shared workflows, whatever
-# the update type below a major one.
-for shared_update in digest pinDigest patch minor; do
-    assert_eq "a ${shared_update} update of the tooling image in the shared workflow repository: merged by Renovate is false" false \
-        "$(verdict "${PRESET}" docker "${shared_update}" "${TOOLING_IMAGE}" docker "magicsunday/.github")"
+# the update type below a major one and whichever manager reads the pin.
+for shared_manager in docker custom.regex; do
+    for shared_update in digest pinDigest patch minor; do
+        assert_eq "a ${shared_update} update of the tooling image read by ${shared_manager} in the shared workflow repository: merged by Renovate is false" false \
+            "$(verdict "${PRESET}" "${shared_manager}" "${shared_update}" "${TOOLING_IMAGE}" docker "magicsunday/.github")"
+    done
 done
 
 # The weekly lock file refresh has its own switch, which the closures of pip follow
@@ -152,5 +167,19 @@ assert_eq "without the Docker digest rule a digest of the php image is not merge
     "$(verdict "${mutated_preset}" docker digest php docker)"
 assert_eq "without the Docker digest rule a digest of the tooling image is still merged by Renovate" true \
     "$(verdict "${mutated_preset}" docker digest "${TOOLING_IMAGE}" docker)"
+
+# The presets that this file extends were reviewed for automerge settings of their
+# own, which the model cannot see, so a further one is a decision.
+assert_eq "the presets in extends are the reviewed ones" \
+    '["config:recommended","docker:pinDigests","helpers:pinGitHubActionDigests",":disableDependencyDashboard"]' \
+    "$(jq -c '.extends' "${PRESET}")"
+
+# The refresh of a lock file is off unless its block switches it on.
+jq --indent 4 '.lockFileMaintenance.enabled = false' "${PRESET}" >"${mutated_preset}"
+assert_eq "a switched off refresh of an npm lock file is not merged by Renovate" false \
+    "$(verdict "${mutated_preset}" npm lockFileMaintenance "" "")"
+jq --indent 4 'del(.lockFileMaintenance.enabled)' "${PRESET}" >"${mutated_preset}"
+assert_eq "a refresh of an npm lock file without an enabled switch is not merged by Renovate" false \
+    "$(verdict "${mutated_preset}" npm lockFileMaintenance "" "")"
 
 report_and_exit "renovate automerge tests"

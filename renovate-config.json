@@ -129,7 +129,7 @@
             "pinDigests": false
         },
         {
-            "description": "Patch, minor and digest updates of GitHub Actions merge by themselves once the required checks pass and the age wait is over. Renovate performs the merge itself, because a merge by the platform would not wait for the age check, which is no required status check. Major updates stay with a human.",
+            "description": "Patch, minor and digest updates of GitHub Actions merge by themselves once the required checks pass and the age wait is over. Renovate performs the merge itself, because a merge by the platform would not wait for the age check, which is no required status check. A repository without required checks, such as the private repositories of the account, runs the same checks on its pull requests, and whether Renovate waits for them there is open (GH-342). Major updates stay with a human.",
             "matchManagers": [
                 "github-actions"
             ],
@@ -143,7 +143,7 @@
             "automerge": true
         },
         {
-            "description": "Patch and minor updates of npm packages merge by themselves once the required checks pass and the age wait is over. Renovate performs the merge itself, for the reason given for GitHub Actions. The age wait applies where the registry gives a release date, and the git tag pins of the account are taken without it, see the last rule. Major updates stay with a human. An update that changes a committed bundle gets a commit of the bundle job on its branch. Renovate may treat that as a manual edit of the branch and leave the pull request open for a person, and the rules here do not decide that.",
+            "description": "Patch and minor updates of npm packages merge by themselves once the required checks pass and the age wait is over. Renovate performs the merge itself, for the reason given for GitHub Actions. The age wait applies where the registry gives a release date, and the git tag pins of the account are taken without it, see the rule for pins by git tag. Major updates stay with a human. An update that changes a committed bundle gets a commit of the bundle job on its branch. Renovate may treat that as a manual edit of the branch and leave the pull request open for a person, and the rules here do not decide that.",
             "matchManagers": [
                 "npm"
             ],
@@ -195,7 +195,7 @@
             "groupName": "tooling-image"
         },
         {
-            "description": "A new digest of the tooling image merges by itself once the required checks pass. The catalogue checks run with the new image. The bundle check does not guard against a changed image on a pull request of Renovate, because the bundle job commits the rebuilt files to that branch. A major update of the tag stays with a human.",
+            "description": "A new digest of the tooling image merges by itself once the required checks pass. The catalogue checks run with the new image where the consumer passes the pinned image as the node-image input of the shared i18n workflow and switches on its pipeline check. Where the consumer passes the push token to the bundle check and keeps its default bot login, that check does not guard against a changed image on a pull request of Renovate, because the bundle job commits the rebuilt files to that branch, provided they all lie inside the bundle directory. A major update of the tag stays with a human.",
             "matchDatasources": [
                 "docker"
             ],
@@ -208,7 +208,7 @@
             "automerge": true
         },
         {
-            "description": "Every update of the tooling image below a major one stays with a human in this repository. Its required checks do not run the image, and the default of the shared workflows reaches every consumer at once, while in a consumer the catalogue checks run with the new image before the merge. This rule comes after the ones above so that it wins.",
+            "description": "Every update of the tooling image below a major one stays with a human in this repository. Its required checks do not run the image, and the default of the shared workflows reaches every consumer at once, while in a consumer that passes the pinned image as the node-image input and switches on the pipeline check of the shared i18n workflow the catalogue checks run with the new image before the merge. This rule comes after the ones above so that it wins.",
             "matchRepositories": [
                 "magicsunday/.github"
             ],
