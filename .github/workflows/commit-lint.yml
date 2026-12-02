@@ -17,10 +17,11 @@ name: Commit lint
 # nothing — only the newest title is meant to be judged.
 #
 # A pull request that Renovate opened gets the run id appended to its group, so
-# its runs never share one and none is cancelled by another (GH-362). The title of
-# such a pull request is generated, so the race above does not apply to it. The
-# author of the pull request decides, not the actor, so a person who edits a
-# Renovate pull request does not change the group.
+# its runs never share one and none is cancelled by another. The title of such
+# a pull request is generated, so the race above is accepted for it, also when
+# a person edits that title. The author of the pull request decides, not the
+# actor, so a person who edits a Renovate pull request does not change the
+# group.
 #
 # The group key falls back to `github.ref` for the benefit of consumers who copy
 # this file and add a trigger without a pull request. Without the fallback every
