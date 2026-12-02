@@ -53,10 +53,11 @@ The public profile page at `github.com/magicsunday` is **not** rendered from her
   into each `.txt`, so keep that header as `pip-compile` writes it, with the
   default header and every source file named in the command.
   The automerge rules of the Renovate preset cover GitHub Actions updates, npm,
-  Composer and `pip-compile` patch and minor updates, the digest and the first
-  pin of a digest of Docker images (the tooling image in this repository excepted) and the
+  Composer and `pip-compile` patch and minor updates, the digest, the first pin of a
+  digest and the patch and minor updates of the tag of Docker images (the tooling image
+  in this repository and the minor and major updates of the php image excepted) and the
   weekly lock file refresh, the refresh of the `pip-compile` closures included. A major
-  bump of a tool stays with a person. (The rule is
+  bump of a tool or of a Docker tag stays with a person. (The rule is
   about what a workflow installs *itself*: a SHA-pinned action that brings its own
   binary, as `zizmor.yml` does, already has its version tracked by the
   `github-actions` manager.)
