@@ -223,14 +223,15 @@
             "automerge": false
         },
         {
-            "description": "The hash-locked pip closures are compiled per Python version, so their weekly refresh stays with a human, whatever the switch of the lock file refresh says. This rule comes after that switch so that it wins.",
+            "description": "Patch and minor updates of the pinned tools of the hash-locked pip closures merge by themselves once the checks pass and the age wait is over. The pull request installs the bumped closure and runs the gates with it, the scan with the new engine among them. Major updates stay with a human.",
             "matchManagers": [
                 "pip-compile"
             ],
             "matchUpdateTypes": [
-                "lockFileMaintenance"
+                "patch",
+                "minor"
             ],
-            "automerge": false
+            "automerge": true
         },
         {
             "description": "Registries other than Docker Hub, ghcr.io among them, publish no release timestamp, so image updates would never count as old enough.",

@@ -97,9 +97,10 @@ check true composer patch vendor/package packagist "a patch update of a Composer
 check true composer minor vendor/package packagist "a minor update of a Composer package"
 check false composer major vendor/package packagist "a major update of a Composer package"
 
-# What the preset does not name stays with a person.
-check false pip-compile patch semgrep pypi "a patch update of a pip-compile closure"
-check false pip-compile minor semgrep pypi "a minor update of a pip-compile closure"
+# The pinned tools of the pip closures: patch and minor merge by themselves, majors do not.
+check true pip-compile patch semgrep pypi "a patch update of a pip-compile closure"
+check true pip-compile minor semgrep pypi "a minor update of a pip-compile closure"
+check false pip-compile major semgrep pypi "a major update of a pip-compile closure"
 
 # The tooling image digest and its initial pin stay manual in the repository of the shared workflows.
 assert_eq "a new digest of the tooling image in the shared workflow repository: merged by Renovate is false" false \
@@ -107,10 +108,11 @@ assert_eq "a new digest of the tooling image in the shared workflow repository: 
 assert_eq "a pinned digest update of the tooling image in the shared workflow repository: merged by Renovate is false" false \
     "$(verdict "${PRESET}" docker pinDigest "${TOOLING_IMAGE}" docker "magicsunday/.github")"
 
-# The weekly lock file refresh has its own switch, and the closures of pip stay manual.
+# The weekly lock file refresh has its own switch, which the closures of pip follow
+# like the others.
 check true npm lockFileMaintenance "" "" "the weekly refresh of an npm lock file"
 check true composer lockFileMaintenance "" "" "the weekly refresh of a Composer lock file"
-check false pip-compile lockFileMaintenance "" "" "the weekly refresh of the pip-compile closures"
+check true pip-compile lockFileMaintenance "" "" "the weekly refresh of the pip-compile closures"
 
 # The cases above only mean something if the checker can see a rule go missing.
 # A copy without the npm rule must lose the merge of an npm patch update.
