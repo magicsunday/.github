@@ -80,7 +80,7 @@ on:
             node-image:
                 description: 'Container image whose gettext/msgfmt must match the maintainer''s local `make lang`.'
                 type: string
-                default: 'ghcr.io/magicsunday/webtrees-docker-module-base:node24@sha256:9a38e3298f9522b10f77896b85e6afc0786aea7ad91df75017cd25a96726b84d'
+                default: 'ghcr.io/magicsunday/webtrees-docker-module-base:node24@sha256:cc98c788c6701723c952159cf693b96b8ef35ffcf03d4e9c7753b5900ce171a7'
 
 permissions:
     contents: read
