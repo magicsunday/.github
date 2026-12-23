@@ -266,8 +266,8 @@ validate prefix
 assert_eq "sibling directory sharing the name prefix: refused" "1" "${rc}"
 assert_contains "sibling directory: names the reason" "${output}" "other than built files of the bundle directory"
 
-# A rename names only its target in the path list, so the source outside the
-# bundle directory is deleted without the path test seeing it.
+# The validation reads the move as a deletion outside the bundle directory plus
+# an addition inside it, and the deletion is what it refuses.
 git mv other/file.txt resources/js/moved.min.js
 make_patch rename -M
 validate rename
