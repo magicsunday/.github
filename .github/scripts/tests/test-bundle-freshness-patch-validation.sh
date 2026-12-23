@@ -402,9 +402,9 @@ esac
 
 # The creation of the commit. The stub stores each object in the test
 # repository, notes the token of each call and keeps the body of the commit
-# request and the arguments of the branch move. It refuses a call that the real
-# CLI would send as another request, and it prints the whole answer when the call
-# does not select the hash.
+# request and the arguments of the branch move. It refuses a move of the branch
+# that is no PATCH or that does not pass `force` as a typed value, and it prints
+# the whole answer when the call does not select the hash.
 mkdir -p "${WORK_DIR}/gh-shim"
 cat >"${WORK_DIR}/gh-shim/gh" <<'STUB'
 #!/usr/bin/env python3
