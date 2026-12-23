@@ -159,6 +159,22 @@ for source_file in resources/js/modules/chart.js resources/js/modules/chart.min.
     assert_contains "${source_file}: names the reason" "${output}" "other than built files of the bundle directory"
 done
 
+# A normal rebuild can carry a changed source along. The accepted file comes
+# first, so a check that ends at the first entry misses the second.
+echo two >resources/js/main.min.js
+mkdir -p resources/js/modules
+echo x >resources/js/modules/chart.js
+make_patch mixed --no-renames
+validate mixed
+assert_eq "built file and a source changed together: refused" "1" "${rc}"
+assert_contains "built file and a source: names the reason" "${output}" "other than built files of the bundle directory"
+
+echo x >"resources/js/a b.min.js"
+make_patch space --no-renames
+validate space
+assert_eq "name with a space: refused" "1" "${rc}"
+assert_contains "name with a space: names the reason" "${output}" "other than built files of the bundle directory"
+
 # A newline in a name must not split the record, or the part after it is read as
 # the next record and hides the real name.
 for source_file in $'resources/js/a.min.js\nx 100644 /evil.php' $'resources/js/a.min.js\nx 100644 evil.php' $'resources/js/a\nb.min.js'; do
@@ -191,6 +207,14 @@ make_patch rename -M
 validate rename
 assert_eq "rename from outside into the bundle directory: refused" "1" "${rc}"
 assert_contains "rename: names the reason" "${output}" "other than built files of the bundle directory"
+
+# With rename detection this move is one record that starts with the accepted
+# name, and the target follows as a third field.
+git mv resources/js/main.min.js evil.php
+make_patch rename-out --no-renames
+validate rename-out
+assert_eq "built file moved out of the bundle directory: refused" "1" "${rc}"
+assert_contains "built file moved out: names the reason" "${output}" "other than built files of the bundle directory"
 
 # A copy only reads its source and adds a regular file inside the bundle
 # directory, which is a plain addition.
