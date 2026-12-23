@@ -30,18 +30,19 @@ name: Bundle freshness (reusable)
 # `push_token`, a token with write access to the contents of its repository,
 # gets the rebuilt bundle committed to the branch of a pull request of the bot
 # (`bot-login`), so the next run passes without a person. The check itself
-# stays a failure on the commit that lags. The token must not be the token of
-# the workflow run, because a push with that one starts no new checks. Without
-# `push_token` nothing is pushed and the check only fails.
+# stays a failure on the commit that lags. Only built files are pushed, which are
+# the `*.min.js` files directly in `bundle-dir`. The token must not be the token of
+# the workflow run, because the checks of a commit pushed with that one wait for
+# the approval of a person. Without `push_token` nothing is pushed and the check
+# only fails.
 #
 # Every caller grants `contents: write` in the `permissions` of the calling job,
 # also one that passes no `push_token`. The push job creates the commit with the
 # token of the workflow run, so that GitHub signs it, and a caller that grants
 # less gets a startup failure in place of the check. The build job keeps
-# `contents: read`. Only the push job
-# references the secret. A job that references a secret has it loaded into
-# its runner, and the build job runs package scripts, so the build job must
-# not name it.
+# `contents: read`. Only the push job references the secret. A job that references
+# a secret has it loaded into its runner, and the build job runs package scripts,
+# so the build job must not name it.
 on:
     workflow_call:
         inputs:
@@ -134,10 +135,11 @@ jobs:
                   fi
 
                   # Hand the change to the push job as a patch, but only when it
-                  # stays inside the bundle directory. A rebuild that touches
-                  # anything else is never pushed, a person looks at it.
+                  # changes nothing but built files of the bundle directory. A
+                  # rebuild that touches anything else, a source file next to
+                  # the bundle included, is never pushed, a person looks at it.
                   if [ "$AUTO_PUSH" = "true" ]; then
-                      outside=$(git diff --cached --name-only -- ":(exclude)${BUNDLE_DIR}")
+                      outside=$(git diff --cached --name-only -- . ":(exclude,glob)${BUNDLE_DIR%/}/*.min.js")
                       if [ -z "$outside" ]; then
                           git diff --cached --binary --no-renames -- "$BUNDLE_DIR" > "$RUNNER_TEMP/bundle.patch"
                           echo "patchable=true" >> "$GITHUB_OUTPUT"
@@ -179,10 +181,11 @@ jobs:
 
     # Pushes the rebuilt bundle to the branch of a bot pull request. The build
     # above installs packages and runs their lifecycle scripts, so it does not
-    # name the secret, and what it hands over is untrusted. This job holds
-    # the token and applies the patch only after it checked that the branch
-    # still is the head commit the run started on and that the patch changes
-    # regular files inside the bundle directory and nothing else. The patch is
+    # name the secret, and what it hands over is untrusted. This job holds the
+    # push token and a write token of the run. It creates the commit and moves
+    # the branch only after it checked that the branch still is the head commit
+    # the run started on and that the applied patch changes built files of the
+    # bundle directory and nothing else. The patch is
     # made on the merge of the pull request, so it fails to apply when the base
     # branch changed the bundle meanwhile, and the next run after a rebase
     # does the rebuild.
@@ -233,7 +236,6 @@ jobs:
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   ref: ${{ github.event.pull_request.head.sha }}
-                  token: ${{ secrets.push_token }}
                   persist-credentials: false
 
             - name: Commit the rebuilt bundle and push it
@@ -249,7 +251,7 @@ jobs:
               run: |
                   set -euo pipefail
 
-                  remote="https://x-access-token:${TOKEN}@github.com/${REPOSITORY}.git"
+                  remote="https://x-access-token:${GH_TOKEN}@github.com/${REPOSITORY}.git"
 
                   # A newer push to the branch starts its own run, which then
                   # does the rebuild for that commit.
@@ -272,9 +274,11 @@ jobs:
                   # The build ran package scripts, so the patch is not trusted.
                   # It is applied to the index first and the result is checked,
                   # not the text of the patch. Every entry must end as a regular
-                  # file below the bundle directory or as a deletion, which also
-                  # covers a rename, a symlink and a submodule, in every
-                  # spelling the patch format allows.
+                  # file or as a deletion, which also covers a rename, a symlink
+                  # and a submodule, in every spelling the patch format allows.
+                  # Every path must be a built file directly in the bundle
+                  # directory. That directory also holds the sources, and a
+                  # changed source would pass the next run and be merged.
                   git apply --index "${PATCH_DIR}/bundle.patch"
                   unexpected=$(git diff --cached --raw --no-renames -z | tr '\0' '\n' | awk -v dir="${BUNDLE_DIR%/}/" '
                       NR % 2 == 1 {
@@ -283,30 +287,29 @@ jobs:
                           }
                           next
                       }
-                      substr($0, 1, length(dir)) != dir { print "path " $0 }
+                      substr($0, 1, length(dir)) != dir || substr($0, length(dir) + 1) !~ /^[^\/]+[.]min[.]js$/ { print "path " $0 }
                   ')
                   if [ -n "$unexpected" ]; then
-                      echo "::error::The rebuilt patch changes something other than regular files inside the bundle directory, so it is not pushed."
+                      echo "::error::The rebuilt patch changes something other than built files of the bundle directory, so it is not pushed."
                       exit 1
                   fi
 
                   # The commit is made as the bot user of GitHub Actions, with
                   # the sign-off of that identity. It is created through the API
                   # with the token of the run, because GitHub signs a commit of
-                  # a bot only when the request names no author, committer or
+                  # a bot when the request names no author, committer or
                   # signature. A commit made with git here carries no signature
                   # and blocks the pull request where signed commits are required.
                   git diff --cached --raw --no-abbrev --no-renames -z > "$RUNNER_TEMP/changes"
-                  : > "$RUNNER_TEMP/entries"
                   while IFS= read -r -d '' change && IFS= read -r -d '' path; do
                       read -r _ mode _ object _ <<< "$change"
                       if [ "$mode" = "000000" ]; then
-                          jq -cn --arg path "$path" '{path: $path, mode: "100644", type: "blob", sha: null}' >> "$RUNNER_TEMP/entries"
+                          jq -cn --arg path "$path" '{path: $path, mode: "100644", type: "blob", sha: null}'
                           continue
                       fi
                       blob=$(git cat-file blob "$object" | base64 -w0 | jq -cRs '{content: ., encoding: "base64"}' | gh api "repos/${REPOSITORY}/git/blobs" --input - --jq .sha)
-                      jq -cn --arg path "$path" --arg mode "$mode" --arg sha "$blob" '{path: $path, mode: $mode, type: "blob", sha: $sha}' >> "$RUNNER_TEMP/entries"
-                  done < "$RUNNER_TEMP/changes"
+                      jq -cn --arg path "$path" --arg mode "$mode" --arg sha "$blob" '{path: $path, mode: $mode, type: "blob", sha: $sha}'
+                  done < "$RUNNER_TEMP/changes" > "$RUNNER_TEMP/entries"
 
                   tree=$(jq -cs --arg base "$(git rev-parse 'HEAD^{tree}')" '{base_tree: $base, tree: .}' "$RUNNER_TEMP/entries" | gh api "repos/${REPOSITORY}/git/trees" --input - --jq .sha)
                   if [ "$tree" != "$(git write-tree)" ]; then
@@ -317,7 +320,10 @@ jobs:
                   message=$'Rebuild the bundle after the dependency update\n\nSigned-off-by: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>'
                   commit=$(jq -cn --arg message "$message" --arg tree "$tree" --arg parent "$HEAD_SHA" '{message: $message, tree: $tree, parents: [$parent]}' | gh api "repos/${REPOSITORY}/git/commits" --input - --jq .sha)
 
-                  # The push token moves the branch, because a move with the
-                  # token of the run starts no new checks. Without force a
-                  # branch that moved on meanwhile is not overwritten.
-                  GH_TOKEN="$TOKEN" gh api -X PATCH "repos/${REPOSITORY}/git/refs/heads/${HEAD_REF}" -f sha="$commit" -F force=false --silent
+                  # The push token moves the branch, because the checks of a
+                  # commit that the token of the run moved it to wait for the
+                  # approval of a person. Without force a branch that moved on
+                  # meanwhile is not overwritten. The name is encoded, because
+                  # a `#` in it would cut the address to another branch.
+                  ref_path=$(jq -rn --arg ref "$HEAD_REF" '$ref | split("/") | map(@uri) | join("/")')
+                  GH_TOKEN="$TOKEN" gh api -X PATCH "repos/${REPOSITORY}/git/refs/heads/${ref_path}" -f sha="$commit" -F force=false --silent

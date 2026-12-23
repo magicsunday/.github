@@ -72,7 +72,7 @@ git config advice.addEmbeddedRepo false
 mkdir -p resources/js other
 echo one >resources/js/main.min.js
 echo one >other/file.txt
-ln -s ../../other/file.txt resources/js/existing-link.js
+ln -s ../../other/file.txt resources/js/existing-link.min.js
 git add -A
 git commit -q -m "Add base files" || exit 1
 
@@ -99,15 +99,15 @@ validate() {
 }
 
 echo two >resources/js/main.min.js
-echo new >resources/js/extra.min.js.map
+echo new >resources/js/extra.min.js
 make_patch good --no-renames
 validate good
 assert_eq "change inside the bundle directory: accepted" "0" "${rc}"
 
 # An executable regular file is a regular file, and a bundle-dir with a
 # trailing slash names the same directory.
-echo run >resources/js/runner.sh
-chmod +x resources/js/runner.sh
+echo run >resources/js/runner.min.js
+chmod +x resources/js/runner.min.js
 make_patch executable --no-renames
 validate executable
 assert_eq "executable regular file inside the bundle directory: accepted" "0" "${rc}"
@@ -133,33 +133,54 @@ echo two >other/file.txt
 make_patch outside --no-renames
 validate outside
 assert_eq "path outside the bundle directory: refused" "1" "${rc}"
-assert_contains "path outside: names the reason" "${output}" "other than regular files inside the bundle directory"
+assert_contains "path outside: names the reason" "${output}" "other than built files of the bundle directory"
+
+# The name after the directory is that of a built file, so only the test of the
+# directory refuses this path.
+mkdir -p resources/ts
+echo x >resources/ts/main.min.js
+make_patch same-length --no-renames
+validate same-length
+assert_eq "built file name in another directory: refused" "1" "${rc}"
+assert_contains "built file name in another directory: names the reason" "${output}" "other than built files of the bundle directory"
+
+# The bundle directory of a caller also holds the sources that the bundle is
+# built from. A package script can change them, and the next run would build
+# from the changed source and pass.
+for source_file in resources/js/modules/chart.js resources/js/modules/chart.min.js resources/js/world-map.geojson resources/js/main.min.js.txt; do
+    mkdir -p "$(dirname "${source_file}")"
+    echo x >"${source_file}"
+    make_patch source --no-renames
+    validate source
+    assert_eq "file that is no built file of the bundle, ${source_file}: refused" "1" "${rc}"
+    assert_contains "${source_file}: names the reason" "${output}" "other than built files of the bundle directory"
+done
 
 mkdir -p .github/workflows
 echo x >.github/workflows/evil.yml
 make_patch workflow --no-renames
 validate workflow
 assert_eq "workflow file: refused" "1" "${rc}"
-assert_contains "workflow file: names the reason" "${output}" "other than regular files inside the bundle directory"
+assert_contains "workflow file: names the reason" "${output}" "other than built files of the bundle directory"
 
 mkdir -p resources/js-evil
 echo x >resources/js-evil/a
 make_patch prefix --no-renames
 validate prefix
 assert_eq "sibling directory sharing the name prefix: refused" "1" "${rc}"
-assert_contains "sibling directory: names the reason" "${output}" "other than regular files inside the bundle directory"
+assert_contains "sibling directory: names the reason" "${output}" "other than built files of the bundle directory"
 
 # A rename names only its target in the path list, so the source outside the
 # bundle directory is deleted without the path test seeing it.
-git mv other/file.txt resources/js/moved.txt
+git mv other/file.txt resources/js/moved.min.js
 make_patch rename -M
 validate rename
 assert_eq "rename from outside into the bundle directory: refused" "1" "${rc}"
-assert_contains "rename: names the reason" "${output}" "other than regular files inside the bundle directory"
+assert_contains "rename: names the reason" "${output}" "other than built files of the bundle directory"
 
 # A copy only reads its source and adds a regular file inside the bundle
 # directory, which is a plain addition.
-cp other/file.txt resources/js/copied.txt
+cp other/file.txt resources/js/copied.min.js
 make_patch copy -M --find-copies-harder
 validate copy
 assert_eq "copy into the bundle directory: accepted as an addition" "0" "${rc}"
@@ -167,52 +188,52 @@ assert_eq "copy into the bundle directory: accepted as an addition" "0" "${rc}"
 # A patch whose old and new names differ without any rename header still
 # removes the old path, so the text of the patch does not show the deletion.
 cat >"${WORK_DIR}/forged-rename.patch" <<'PATCH'
-diff --git a/other/file.txt b/resources/js/forged.txt
+diff --git a/other/file.txt b/resources/js/forged.min.js
 --- a/other/file.txt
-+++ b/resources/js/forged.txt
++++ b/resources/js/forged.min.js
 @@ -1 +1 @@
 -one
 +evil
 PATCH
 validate forged-rename
 assert_eq "forged rename without a rename header: refused" "1" "${rc}"
-assert_contains "forged rename: names the reason" "${output}" "other than regular files inside the bundle directory"
+assert_contains "forged rename: names the reason" "${output}" "other than built files of the bundle directory"
 
-ln -s ../../other/file.txt resources/js/link.js
+ln -s ../../other/file.txt resources/js/link.min.js
 make_patch symlink --no-renames
 validate symlink
 assert_eq "new symlink inside the bundle directory: refused" "1" "${rc}"
-assert_contains "new symlink: names the reason" "${output}" "other than regular files inside the bundle directory"
+assert_contains "new symlink: names the reason" "${output}" "other than built files of the bundle directory"
 
 # The mode line of the same patch in spellings that the patch format accepts
 # and a text pattern does not match.
 sed 's/^new file mode 120000$/new file mode 120000 /' "${WORK_DIR}/symlink.patch" >"${WORK_DIR}/symlink-space.patch"
 validate symlink-space
 assert_eq "symlink with a trailing space in the mode line: refused" "1" "${rc}"
-assert_contains "symlink with a trailing space: names the reason" "${output}" "other than regular files inside the bundle directory"
+assert_contains "symlink with a trailing space: names the reason" "${output}" "other than built files of the bundle directory"
 sed 's/^new file mode 120000$/new file mode 0120000/' "${WORK_DIR}/symlink.patch" >"${WORK_DIR}/symlink-zero.patch"
 validate symlink-zero
 assert_eq "symlink with a leading zero in the mode: refused" "1" "${rc}"
-assert_contains "symlink with a leading zero: names the reason" "${output}" "other than regular files inside the bundle directory"
+assert_contains "symlink with a leading zero: names the reason" "${output}" "other than built files of the bundle directory"
 
 # A symlink that is already committed keeps its mode, so the patch has no mode
 # line of its own, only the index line names the mode.
-rm resources/js/existing-link.js
-ln -s ../../other/other-target.txt resources/js/existing-link.js
+rm resources/js/existing-link.min.js
+ln -s ../../other/other-target.txt resources/js/existing-link.min.js
 make_patch retarget --no-renames
 validate retarget
 assert_eq "retargeting an existing symlink: refused" "1" "${rc}"
-assert_contains "retargeting a symlink: names the reason" "${output}" "other than regular files inside the bundle directory"
+assert_contains "retargeting a symlink: names the reason" "${output}" "other than built files of the bundle directory"
 
 # A nested repository is staged as a submodule entry.
-git init -q resources/js/submodule
-git -C resources/js/submodule config user.email test@example.invalid
-git -C resources/js/submodule config user.name test
-git -C resources/js/submodule commit -q --allow-empty -m "Add nothing"
+git init -q resources/js/submodule.min.js
+git -C resources/js/submodule.min.js config user.email test@example.invalid
+git -C resources/js/submodule.min.js config user.name test
+git -C resources/js/submodule.min.js commit -q --allow-empty -m "Add nothing"
 make_patch submodule --no-renames
 validate submodule
 assert_eq "submodule inside the bundle directory: refused" "1" "${rc}"
-assert_contains "submodule: names the reason" "${output}" "other than regular files inside the bundle directory"
+assert_contains "submodule: names the reason" "${output}" "other than built files of the bundle directory"
 
 # The hand-over of the build job. The step stages everything before it runs
 # this part, so each case stages its change first.
@@ -250,9 +271,19 @@ assert_eq "bot pull request, change also outside: not handed over" "" "${handed_
 assert_eq "change also outside: no patch written" "no" "${patch_written}"
 reset_tree
 
+for source_file in resources/js/modules/chart.js resources/js/modules/chart.min.js resources/js/world-map.geojson; do
+    echo two >resources/js/main.min.js
+    mkdir -p "$(dirname "${source_file}")"
+    echo x >"${source_file}"
+    git add -A
+    run_handover true
+    assert_eq "bot pull request, change also to ${source_file}: not handed over" "" "${handed_over}"
+    reset_tree
+done
+
 # A binary file in the bundle directory must survive the hand-over, so the
 # written patch has to apply to a clean tree.
-printf '\000\001\002' >resources/js/font.bin
+printf '\000\001\002' >resources/js/binary.min.js
 git add -A
 run_handover true
 assert_eq "binary file in the bundle directory: handed over" "patchable=true" "${handed_over}"
@@ -304,7 +335,7 @@ chmod +x "${WORK_DIR}/shim/git"
 
 run_moved_check() {
     output="$(
-        env "REAL_PATH=${PATH}" "PATH=${WORK_DIR}/shim:${PATH}" "REMOTE_SHA=$1" TOKEN=token REPOSITORY=owner/repo \
+        env "REAL_PATH=${PATH}" "PATH=${WORK_DIR}/shim:${PATH}" "REMOTE_SHA=$1" GH_TOKEN=token REPOSITORY=owner/repo \
             HEAD_REF=feature HEAD_SHA=aaaaaaaa \
             bash -c "set -euo pipefail; $(cat "${WORK_DIR}/moved-check.sh"); echo CONTINUED" 2>&1
     )"
@@ -324,7 +355,10 @@ case "${output}" in
 esac
 
 # The creation of the commit. The stub stores each object in the test
-# repository, notes the token of each call and keeps the request bodies.
+# repository, notes the token of each call and keeps the body of the commit
+# request and the arguments of the branch move. It refuses a call that the real
+# CLI would send as another request, and it prints the whole answer when the call
+# does not select the hash.
 mkdir -p "${WORK_DIR}/gh-shim"
 cat >"${WORK_DIR}/gh-shim/gh" <<'STUB'
 #!/usr/bin/env python3
@@ -336,7 +370,10 @@ import sys
 
 log = os.environ["GH_STUB_DIR"]
 arguments = sys.argv[1:]
-endpoint = [a for a in arguments if a.startswith("repos/")][0].split("/", 3)[3]
+path = [a for a in arguments if a.startswith("repos/")][0]
+if arguments[0] != "api" or not path.startswith("repos/owner/repo/"):
+    sys.exit("unexpected call: " + " ".join(arguments))
+endpoint = path.split("/", 3)[3]
 kind = endpoint.split("/")[1]
 
 
@@ -345,15 +382,24 @@ def git(*command, stdin=None, env=None):
     return result.stdout.decode().strip()
 
 
+def answer(sha):
+    print(sha if arguments[-2:] == ["--jq", ".sha"] else json.dumps({"sha": sha}))
+
+
 with open(os.path.join(log, "calls"), "a", encoding="utf-8") as calls:
     calls.write(f"{kind} {os.environ['GH_TOKEN']}\n")
+if os.environ.get("GH_STUB_FAIL") == kind:
+    print('{"message":"Server Error"}')
+    sys.exit(1)
 if kind == "refs":
+    if arguments[1:3] != ["-X", "PATCH"] or arguments[arguments.index("force=false") - 1] != "-F":
+        sys.exit("unexpected move of the branch: " + " ".join(arguments))
     with open(os.path.join(log, "ref"), "w", encoding="utf-8") as ref:
         ref.write("\n".join([endpoint] + sorted(a for a in arguments if "=" in a)))
     sys.exit(0)
-body = json.load(sys.stdin)
+body = json.load(sys.stdin) if "--input -" in " ".join(arguments) else {}
 if kind == "blobs":
-    print(git("hash-object", "-w", "--stdin", stdin=base64.b64decode(body["content"])))
+    answer(git("hash-object", "-w", "--stdin", stdin=base64.b64decode(body["content"])))
 elif kind == "trees":
     env = dict(os.environ, GIT_INDEX_FILE=os.path.join(log, "index"))
     git("read-tree", body["base_tree"], env=env)
@@ -364,21 +410,22 @@ elif kind == "trees":
             git("rm", "-q", "--cached", "--", entry["path"], env=env)
         else:
             git("update-index", "--add", "--cacheinfo", f"{entry['mode']},{entry['sha']},{entry['path']}", env=env)
-    print(git("write-tree", env=env))
+    answer(git("write-tree", env=env))
 elif kind == "commits":
     with open(os.path.join(log, "commit.json"), "w", encoding="utf-8") as commit:
         json.dump(body, commit)
-    print(git("commit-tree", body["tree"], "-p", body["parents"][0], "-m", body["message"]))
+    answer(git("commit-tree", body["tree"], "-p", body["parents"][0], "-m", body["message"]))
 STUB
 chmod +x "${WORK_DIR}/gh-shim/gh"
 
-# Runs the commit creation on the staged state.
+# Runs the commit creation on the staged state. The first argument names a path
+# that the created tree drops, the second a kind of call that fails.
 run_commit() {
     command rm -rf "${WORK_DIR}/gh-log"
     mkdir -p "${WORK_DIR}/gh-log"
     output="$(
-        env "PATH=${WORK_DIR}/gh-shim:${PATH}" "GH_STUB_DIR=${WORK_DIR}/gh-log" "GH_STUB_DROP=${1:-}" \
-            GH_TOKEN=run-token TOKEN=push-token REPOSITORY=owner/repo HEAD_REF=renovate/npm \
+        env "PATH=${WORK_DIR}/gh-shim:${PATH}" "GH_STUB_DIR=${WORK_DIR}/gh-log" "GH_STUB_DROP=${1:-}" "GH_STUB_FAIL=${2:-}" \
+            GH_TOKEN=run-token TOKEN=push-token REPOSITORY=owner/repo HEAD_REF=renovate/a#b \
             "HEAD_SHA=$(git rev-parse HEAD)" "RUNNER_TEMP=${WORK_DIR}/gh-log" \
             bash -c "set -euo pipefail; $(cat "${WORK_DIR}/commit.sh")" 2>&1
     )"
@@ -407,13 +454,21 @@ assert_contains "commit creation: the message carries the sign-off of the bot" "
 assert_eq "commit creation: the request names no author, committer or signature, so GitHub signs it" "message parents tree" "$(jq -r 'keys | join(" ")' "${WORK_DIR}/gh-log/commit.json")"
 assert_eq "commit creation: the token of the run creates the objects and the push token moves the branch" \
     "$(printf 'blobs run-token\ncommits run-token\nrefs push-token\ntrees run-token')" "$(sort -u "${WORK_DIR}/gh-log/calls")"
-assert_eq "commit creation: the branch of the pull request moves without force" \
-    "$(printf 'git/refs/heads/renovate/npm\nforce=false\nsha=%s' "${new_commit}")" "$(cat "${WORK_DIR}/gh-log/ref")"
+assert_eq "commit creation: the branch of the pull request moves without force, its name encoded" \
+    "$(printf 'git/refs/heads/renovate/a%%23b\nforce=false\nsha=%s' "${new_commit}")" "$(cat "${WORK_DIR}/gh-log/ref")"
 
 run_commit "resources/js/font.bin"
 assert_eq "tree of the API differs from the validated one: refused" "1" "${rc}"
 assert_contains "tree differs: names the reason" "${output}" "differs from the validated"
 assert_eq "tree differs: the branch does not move" "no" "$([ -e "${WORK_DIR}/gh-log/ref" ] && echo yes || echo no)"
+
+for failing in blobs trees commits; do
+    run_commit "" "${failing}"
+    assert_eq "failed call for ${failing}: the step fails" "1" "${rc}"
+    assert_eq "failed call for ${failing}: the branch does not move" "no" "$([ -e "${WORK_DIR}/gh-log/ref" ] && echo yes || echo no)"
+done
+run_commit "" refs
+assert_eq "refused move of the branch: the step fails" "1" "${rc}"
 reset_tree
 
 # The push job names the secret and ends without a push when it is empty. The
@@ -465,12 +520,17 @@ for step in jobs["push-rebuild"]["steps"]:
         print("GATED" if step.get("if") == condition else "OPEN " + step.get("name", ""))
 build = yaml.safe_dump(jobs["bundle-freshness"])
 print("BUILD_NAMES_SECRET" if re.search(r"\bsecrets\b", build) else "BUILD_CLEAN")
+for step in jobs["push-rebuild"]["steps"]:
+    if "secrets" in yaml.safe_dump(step):
+        print("SECRET " + step["name"])
+push_env = [s for s in jobs["push-rebuild"]["steps"] if s.get("name") == "Commit the rebuilt bundle and push it"][0]["env"]
+print("TOKENS " + push_env["GH_TOKEN"] + push_env["TOKEN"])
 print("PERMISSIONS " + repr(jobs["bundle-freshness"]["permissions"]) + repr(jobs["push-rebuild"]["permissions"]))
 upload = [s for s in jobs["bundle-freshness"]["steps"] if s.get("name") == "Keep the patch for the push job"][0]
 print("UPLOAD_OVERWRITES" if upload["with"].get("overwrite") is True else "UPLOAD_KEEPS")
 PY
 )"
-assert_eq "every later step of the push job depends on the token check, the build job names no secret, only the push job may write and the patch upload overwrites on a re-run" \
-    "$(printf "GATED\nGATED\nGATED\nBUILD_CLEAN\nPERMISSIONS {'contents': 'read'}{'contents': 'write'}\nUPLOAD_OVERWRITES")" "${dependencies}"
+assert_eq "every later step of the push job depends on the token check, the build job names no secret, the checkout does without it, the token of the run creates the commit, only the push job may write and the patch upload overwrites on a re-run" \
+    "$(printf "GATED\nGATED\nGATED\nBUILD_CLEAN\nSECRET Check that a push token is present\nSECRET Commit the rebuilt bundle and push it\nTOKENS \${{ github.token }}\${{ secrets.push_token }}\nPERMISSIONS {'contents': 'read'}{'contents': 'write'}\nUPLOAD_OVERWRITES")" "${dependencies}"
 
 report_and_exit "bundle freshness push tests"

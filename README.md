@@ -188,18 +188,18 @@ the rebuilt bundle files. That push starts the checks again.
 
 The token needs write access to the contents of the calling repository and nothing
 else. A fine-grained personal access token limited to that repository does it. It
-must not be the token of the workflow run, because a push with that one starts no
-new checks and the pull request would wait for checks that never run. Only the
-push job names the secret, because a job that references a secret has it loaded
-into its runner and the build job runs package scripts. Without the secret the
-push job ends without a push. The push job applies only the patch of the changed
-files of `bundle-dir`. A rebuild that never converges is not pushed again, because
-the push job refuses to push on top of its own rebuild commit and fails instead. A
-rebuild that changes a file outside `bundle-dir`, a pull request from a fork and a
-pull request of any author but `bot-login` are never pushed. When the branch moved after the check started, the run
-of the newer commit does the rebuild. The patch is made on the merge of the pull
-request, so it fails to apply when the base branch changed the bundle meanwhile,
-and the run after the next rebase does the rebuild.
+must not be the token of the workflow run, because the checks of a commit pushed
+with that one wait for the approval of a person. Only the push job names the secret,
+because a job that references a secret has it loaded into its runner and the build
+job runs package scripts. Without the secret the push job ends without a push. The
+push job applies only the patch of the changed files of `bundle-dir`. A rebuild that
+never converges is not pushed again, because the push job refuses to push on top of
+its own rebuild commit and fails instead. A rebuild that changes anything but the
+`*.min.js` files directly in `bundle-dir`, a pull request from a fork and a pull
+request of any author but `bot-login` are never pushed. When the branch moved after
+the check started, the run of the newer commit does the rebuild. The patch is made
+on the merge of the pull request, so it fails to apply when the base branch changed
+the bundle meanwhile, and the run after the next rebase does the rebuild.
 
 The push job creates the commit through the API with the token of the workflow run,
 so GitHub signs it and it passes in a repository that requires signed commits. The
