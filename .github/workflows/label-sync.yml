@@ -5,8 +5,8 @@ name: Label sync (reusable)
 # magicsunday/.github and applies it to the calling repository.
 #
 # The caller job MUST grant `issues: write` — a reusable workflow's token is
-# capped by the caller's ceiling, so without it the label writes fail at
-# runtime with a 403. Copy this call verbatim:
+# capped by the caller's ceiling, so without it the run is rejected before any
+# step runs. Copy this call verbatim:
 #
 #     jobs:
 #         sync:

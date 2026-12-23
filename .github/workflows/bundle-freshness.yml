@@ -137,7 +137,7 @@ jobs:
                   # Hand the change to the push job as a patch, but only when it
                   # changes nothing but built files of the bundle directory. A
                   # rebuild that touches anything else, a source file next to
-                  # the bundle included, is never pushed, a person looks at it.
+                  # the bundle included, is never pushed and stays with a person.
                   if [ "$AUTO_PUSH" = "true" ]; then
                       outside=$(git diff --cached --name-only -- . ":(exclude,glob)${BUNDLE_DIR%/}/*.min.js")
                       if [ -z "$outside" ]; then
@@ -272,7 +272,7 @@ jobs:
                   fi
 
                   # The build ran package scripts, so the patch is not trusted.
-                  # It is applied to the index first and the result is checked,
+                  # It is applied to an index first and the result is checked,
                   # not the text of the patch. Every entry must end as a regular
                   # file or as a deletion, which also covers a rename, a symlink
                   # and a submodule, in every spelling the patch format allows.
@@ -280,8 +280,22 @@ jobs:
                   # directory, with a plain name. That directory also holds the
                   # sources, and a changed source would pass the next run and
                   # be merged.
-                  git apply --index "${PATCH_DIR}/bundle.patch"
-                  git diff --cached --raw --no-abbrev --no-renames -z > "$RUNNER_TEMP/changes"
+                  #
+                  # The messages of git can hold text of the patch, and the
+                  # runner reads a line that starts with `::` as a command, so
+                  # a fixed message takes their place until the check is done.
+                  # The index is a separate file and the working tree stays as
+                  # it is, because the cleanup of the checkout action runs git
+                  # there again and prints its messages.
+                  export GIT_INDEX_FILE="$RUNNER_TEMP/index"
+                  git read-tree HEAD
+                  if ! {
+                      git apply --cached "${PATCH_DIR}/bundle.patch" &&
+                          git diff --cached --raw --no-abbrev --no-renames -z > "$RUNNER_TEMP/changes"
+                  } 2>/dev/null; then
+                      echo "::error::The rebuilt patch cannot be applied to the head commit or its changes cannot be listed, so it is not pushed."
+                      exit 1
+                  fi
                   unexpected=""
                   while IFS= read -r -d '' change && IFS= read -r -d '' path; do
                       read -r _ mode _ <<< "$change"
@@ -299,8 +313,7 @@ jobs:
                   # the sign-off of that identity. It is created through the API
                   # with the token of the run, because GitHub signs a commit of
                   # a bot when the request names no author, committer or
-                  # signature. A commit made with git here carries no signature
-                  # and blocks the pull request where signed commits are required.
+                  # signature. A commit made with git here carries no signature.
                   while IFS= read -r -d '' change && IFS= read -r -d '' path; do
                       read -r _ mode _ object _ <<< "$change"
                       if [ "$mode" = "000000" ]; then
@@ -320,9 +333,9 @@ jobs:
                   message=$'Rebuild the bundle after the dependency update\n\nSigned-off-by: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>'
                   commit=$(jq -cn --arg message "$message" --arg tree "$tree" --arg parent "$HEAD_SHA" '{message: $message, tree: $tree, parents: [$parent]}' | gh api "repos/${REPOSITORY}/git/commits" --input - --jq .sha)
 
-                  # The push token moves the branch, because the checks of a
-                  # commit that the token of the run moved it to wait for the
-                  # approval of a person. Without force a branch that moved on
+                  # The push token moves the branch. If the token of the run did,
+                  # the checks of the new commit would wait for the approval of a
+                  # person. Without force a branch that moved on
                   # meanwhile is not overwritten. The name is encoded, because
                   # a `#` in it would cut the address to another branch.
                   ref_path=$(jq -rn --arg ref "$HEAD_REF" '$ref | split("/") | map(@uri) | join("/")')

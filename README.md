@@ -14,7 +14,7 @@ Every workflow is called with the `@main` ref, and the shared Renovate preset
 (`renovate-config.json`) leaves these calls unpinned, while every other GitHub
 Action keeps its digest pin. **The calling job must grant the
 permissions listed here**: a reusable workflow's token is capped by the caller's
-ceiling, so a missing permission does not fail the lint — it fails at runtime.
+ceiling, so a missing permission shows when the run starts and not in the lint.
 
 The permission column is the **complete** block to put on the calling job — a
 job-level block replaces the caller's top-level one instead of merging with it,
@@ -203,7 +203,8 @@ the bundle meanwhile, and the run after the next rebase does the rebuild.
 
 The push job creates the commit through the API with the token of the workflow run,
 so GitHub signs it and it passes in a repository that requires signed commits. The
-secret then moves the branch to that commit. The author is `github-actions[bot]`,
+secret then moves the branch to that commit. The verified mark shows who made the
+commit and not that a person reviewed its content. The author is `github-actions[bot]`,
 which the Renovate preset of this repository lists in `gitIgnoredAuthors`. A
 repository whose Renovate configuration does not list it has Renovate treat the
 branch as edited by someone else and leave the pull request to a person.
