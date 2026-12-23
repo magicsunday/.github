@@ -36,7 +36,7 @@ runs.
 <tr><td><code>commit-convention.yml</code></td><td>Enforces the commit-subject convention</td><td><code>contents: read</code>, <code>pull-requests: read</code></td></tr>
 <tr><td><code>yamllint.yml</code></td><td>Lints YAML against the house style (4-space indent)</td><td><code>contents: read</code></td></tr>
 <tr><td><code>i18n.yml</code></td><td>Enforces the catalogue layout, with an optional <code>make lang</code> freshness gate and a core text overlap check</td><td><code>contents: read</code></td></tr>
-<tr><td><code>bundle-freshness.yml</code></td><td>Verifies committed build artefacts match a clean rebuild, and can push the rebuilt bundle to a bot pull request</td><td><code>contents: read</code></td></tr>
+<tr><td><code>bundle-freshness.yml</code></td><td>Verifies committed build artefacts match a clean rebuild, and can push the rebuilt bundle to a bot pull request</td><td><code>contents: write</code></td></tr>
 <tr><td><code>ai-issue-labeler.yml</code></td><td>Classifies a newly opened issue via the Anthropic API against the caller's own live label set, leaves out the pull-request labels and the labels a maintainer sets, and applies the labels it is confident about (see below)</td><td><code>issues: write</code></td></tr>
 <tr><td><code>php-quality.yml</code></td><td>Runs the granular <code>composer ci:test:php:*</code> PHP quality gate across a version matrix</td><td><code>contents: read</code></td></tr>
 <tr><td><code>cpd.yml</code></td><td>Copy-paste detection with the caller's exact-pinned jscpd: <code>npm ci</code>, then the fixed jscpd command line; settings live in <code>.jscpd.json</code></td><td><code>contents: read</code></td></tr>
@@ -199,17 +199,26 @@ rebuild that changes a file outside `bundle-dir`, a pull request from a fork and
 pull request of any author but `bot-login` are never pushed. When the branch moved after the check started, the run
 of the newer commit does the rebuild. The patch is made on the merge of the pull
 request, so it fails to apply when the base branch changed the bundle meanwhile,
-and the run after the next rebase does the rebuild. The commit is made by
-`github-actions[bot]`, so Renovate may treat the branch as edited by someone else
-and stop rebasing it, and a person then rebases it by hand. The caller keeps the
-token in a secret:
+and the run after the next rebase does the rebuild.
+
+The push job creates the commit through the API with the token of the workflow run,
+so GitHub signs it and it passes in a repository that requires signed commits. The
+secret then moves the branch to that commit. The author is `github-actions[bot]`,
+which the Renovate preset of this repository lists in `gitIgnoredAuthors`. A
+repository whose Renovate configuration does not list it has Renovate treat the
+branch as edited by someone else and leave the pull request to a person.
+
+Every caller grants `contents: write` in the calling job, also one that passes no
+secret. The push job asks for that permission, and GitHub refuses to start the
+workflow when the caller grants less. The build job keeps `contents: read`. The
+caller keeps the token in a secret:
 
 ```yaml
 jobs:
     bundle-freshness:
         uses: magicsunday/.github/.github/workflows/bundle-freshness.yml@main
         permissions:
-            contents: read
+            contents: write
         secrets:
             push_token: ${{ secrets.BUNDLE_PUSH_TOKEN }}
 ```

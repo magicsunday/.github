@@ -15,6 +15,9 @@
 #     same step, from the remote line to the comment on the loop guard,
 #   - the loop guard, which refuses to push on top of the rebuild commit of
 #     this job, up to the comment on the validation,
+#   - the creation of the commit, from the comment that opens the commit
+#     identity to the end of the step. A stub of the GitHub CLI answers with the
+#     objects of the test repository, so the result is a real commit,
 #   - the token check, the step "Check that a push token is present", which
 #     writes its result to the output file that the later steps of the push
 #     job test,
@@ -52,6 +55,8 @@ awk '/^# A rebuild that never converges/ {on = 1} /^# The build ran package scri
 awk '/^# Hand the change to the push job/ {on = 1} /^echo "::error::The committed/ {on = 0} on' "${WORK_DIR}/build-step.sh" >"${WORK_DIR}/handover.sh"
 # A workflow without this step must fail an assertion below and not stop the test here.
 workflow_step_run "${WORKFLOW_FILE}" "Check that a push token is present" >"${WORK_DIR}/token-check.sh" 2>/dev/null || : >"${WORK_DIR}/token-check.sh"
+awk '/^# The commit is made as/ {on = 1} on' "${WORK_DIR}/push-step.sh" >"${WORK_DIR}/commit.sh"
+assert_nonempty "$(cat "${WORK_DIR}/commit.sh")" "commit creation cut from the step"
 assert_nonempty "$(cat "${WORK_DIR}/validation.sh")" "validation cut from the step"
 assert_nonempty "$(cat "${WORK_DIR}/moved-check.sh")" "branch check cut from the step"
 assert_nonempty "$(cat "${WORK_DIR}/handover.sh")" "hand-over cut from the step"
@@ -318,6 +323,99 @@ case "${output}" in
     *) echo "PASS: branch moved on: the step stops" ;;
 esac
 
+# The creation of the commit. The stub stores each object in the test
+# repository, notes the token of each call and keeps the request bodies.
+mkdir -p "${WORK_DIR}/gh-shim"
+cat >"${WORK_DIR}/gh-shim/gh" <<'STUB'
+#!/usr/bin/env python3
+import base64
+import json
+import os
+import subprocess
+import sys
+
+log = os.environ["GH_STUB_DIR"]
+arguments = sys.argv[1:]
+endpoint = [a for a in arguments if a.startswith("repos/")][0].split("/", 3)[3]
+kind = endpoint.split("/")[1]
+
+
+def git(*command, stdin=None, env=None):
+    result = subprocess.run(["git", *command], input=stdin, env=env, check=True, stdout=subprocess.PIPE)
+    return result.stdout.decode().strip()
+
+
+with open(os.path.join(log, "calls"), "a", encoding="utf-8") as calls:
+    calls.write(f"{kind} {os.environ['GH_TOKEN']}\n")
+if kind == "refs":
+    with open(os.path.join(log, "ref"), "w", encoding="utf-8") as ref:
+        ref.write("\n".join([endpoint] + sorted(a for a in arguments if "=" in a)))
+    sys.exit(0)
+body = json.load(sys.stdin)
+if kind == "blobs":
+    print(git("hash-object", "-w", "--stdin", stdin=base64.b64decode(body["content"])))
+elif kind == "trees":
+    env = dict(os.environ, GIT_INDEX_FILE=os.path.join(log, "index"))
+    git("read-tree", body["base_tree"], env=env)
+    for entry in body["tree"]:
+        if os.environ.get("GH_STUB_DROP") == entry["path"]:
+            continue
+        if entry["sha"] is None:
+            git("rm", "-q", "--cached", "--", entry["path"], env=env)
+        else:
+            git("update-index", "--add", "--cacheinfo", f"{entry['mode']},{entry['sha']},{entry['path']}", env=env)
+    print(git("write-tree", env=env))
+elif kind == "commits":
+    with open(os.path.join(log, "commit.json"), "w", encoding="utf-8") as commit:
+        json.dump(body, commit)
+    print(git("commit-tree", body["tree"], "-p", body["parents"][0], "-m", body["message"]))
+STUB
+chmod +x "${WORK_DIR}/gh-shim/gh"
+
+# Runs the commit creation on the staged state.
+run_commit() {
+    command rm -rf "${WORK_DIR}/gh-log"
+    mkdir -p "${WORK_DIR}/gh-log"
+    output="$(
+        env "PATH=${WORK_DIR}/gh-shim:${PATH}" "GH_STUB_DIR=${WORK_DIR}/gh-log" "GH_STUB_DROP=${1:-}" \
+            GH_TOKEN=run-token TOKEN=push-token REPOSITORY=owner/repo HEAD_REF=renovate/npm \
+            "HEAD_SHA=$(git rev-parse HEAD)" "RUNNER_TEMP=${WORK_DIR}/gh-log" \
+            bash -c "set -euo pipefail; $(cat "${WORK_DIR}/commit.sh")" 2>&1
+    )"
+    rc=$?
+}
+
+echo gone >resources/js/gone.min.js
+git add -A
+git commit -q -m "Add a file that the rebuild deletes" || exit 1
+echo two >resources/js/main.min.js
+printf '\000\001\377' >resources/js/font.bin
+echo named >"resources/js/a name.min.js"
+echo run >resources/js/runner.sh
+chmod +x resources/js/runner.sh
+git rm -q resources/js/gone.min.js
+git add -A
+expected_tree="$(git write-tree)"
+head_sha="$(git rev-parse HEAD)"
+run_commit
+assert_eq "commit creation: ends successfully" "0" "${rc}"
+new_commit="$(sed -n 's/^sha=//p' "${WORK_DIR}/gh-log/ref")"
+assert_eq "commit creation: the commit holds exactly the validated change" "${expected_tree}" "$(git rev-parse "${new_commit}^{tree}")"
+assert_eq "commit creation: the head of the pull request is the only parent" "${head_sha}" "$(git log -1 --format=%P "${new_commit}")"
+assert_eq "commit creation: the subject is the one the loop guard reads" "Rebuild the bundle after the dependency update" "$(git log -1 --format=%s "${new_commit}")"
+assert_contains "commit creation: the message carries the sign-off of the bot" "$(git log -1 --format=%b "${new_commit}")" "Signed-off-by: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>"
+assert_eq "commit creation: the request names no author, committer or signature, so GitHub signs it" "message parents tree" "$(jq -r 'keys | join(" ")' "${WORK_DIR}/gh-log/commit.json")"
+assert_eq "commit creation: the token of the run creates the objects and the push token moves the branch" \
+    "$(printf 'blobs run-token\ncommits run-token\nrefs push-token\ntrees run-token')" "$(sort -u "${WORK_DIR}/gh-log/calls")"
+assert_eq "commit creation: the branch of the pull request moves without force" \
+    "$(printf 'git/refs/heads/renovate/npm\nforce=false\nsha=%s' "${new_commit}")" "$(cat "${WORK_DIR}/gh-log/ref")"
+
+run_commit "resources/js/font.bin"
+assert_eq "tree of the API differs from the validated one: refused" "1" "${rc}"
+assert_contains "tree differs: names the reason" "${output}" "differs from the validated"
+assert_eq "tree differs: the branch does not move" "no" "$([ -e "${WORK_DIR}/gh-log/ref" ] && echo yes || echo no)"
+reset_tree
+
 # The push job names the secret and ends without a push when it is empty. The
 # step writes its result to the output file that the later steps test.
 run_token_check() {
@@ -367,11 +465,12 @@ for step in jobs["push-rebuild"]["steps"]:
         print("GATED" if step.get("if") == condition else "OPEN " + step.get("name", ""))
 build = yaml.safe_dump(jobs["bundle-freshness"])
 print("BUILD_NAMES_SECRET" if re.search(r"\bsecrets\b", build) else "BUILD_CLEAN")
+print("PERMISSIONS " + repr(jobs["bundle-freshness"]["permissions"]) + repr(jobs["push-rebuild"]["permissions"]))
 upload = [s for s in jobs["bundle-freshness"]["steps"] if s.get("name") == "Keep the patch for the push job"][0]
 print("UPLOAD_OVERWRITES" if upload["with"].get("overwrite") is True else "UPLOAD_KEEPS")
 PY
 )"
-assert_eq "every later step of the push job depends on the token check, the build job names no secret and the patch upload overwrites on a re-run" \
-    "$(printf 'GATED\nGATED\nGATED\nBUILD_CLEAN\nUPLOAD_OVERWRITES')" "${dependencies}"
+assert_eq "every later step of the push job depends on the token check, the build job names no secret, only the push job may write and the patch upload overwrites on a re-run" \
+    "$(printf "GATED\nGATED\nGATED\nBUILD_CLEAN\nPERMISSIONS {'contents': 'read'}{'contents': 'write'}\nUPLOAD_OVERWRITES")" "${dependencies}"
 
 report_and_exit "bundle freshness push tests"
