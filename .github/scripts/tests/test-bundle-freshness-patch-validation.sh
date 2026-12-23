@@ -108,6 +108,14 @@ make_patch good --no-renames
 validate good
 assert_eq "change inside the bundle directory: accepted" "0" "${rc}"
 
+# The name of a bundle can hold a version, hyphens, underscores and capitals.
+for built_file in fan-chart-3.9.3-dev.min.js Fan_Chart.min.js; do
+    echo new >"resources/js/${built_file}"
+    make_patch name --no-renames
+    validate name
+    assert_eq "name of a built file, ${built_file}: accepted" "0" "${rc}"
+done
+
 # An executable regular file is a regular file, and a bundle-dir with a
 # trailing slash names the same directory.
 echo run >resources/js/runner.min.js
@@ -150,7 +158,7 @@ assert_contains "built file name in the root directory: names the reason" "${out
 # The bundle directory of a caller also holds the sources that the bundle is
 # built from. A package script can change them, and the next run would build
 # from the changed source and pass.
-for source_file in resources/js/modules/chart.js resources/js/modules/chart.min.js resources/js/admin.js resources/js/world-map.geojson resources/js/main.min.js.txt; do
+for source_file in resources/js/modules/chart.js resources/js/modules/chart.min.js resources/js/admin.js resources/js/world-map.geojson resources/js/main.min.js.txt resources/js/.min.js resources/js/main.min-js 'resources/js/main.min.js ' resources/js-evil.min.js; do
     mkdir -p "$(dirname "${source_file}")"
     echo x >"${source_file}"
     make_patch source --no-renames
