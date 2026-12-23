@@ -510,9 +510,10 @@ The public profile page at `github.com/magicsunday` is **not** rendered from her
   repository configures its own `ANTHROPIC_API_KEY` and passes it through explicitly
   (see that workflow's own header comment for the exact shape).
   `bundle-freshness.yml` takes the optional secret `push_token`, because a push with
-  the token of the workflow run starts no new checks, so a rebuilt bundle pushed with
-  that token would leave the pull request waiting for checks that never run. Without
-  the secret the workflow only reports. Re-derive per-file, since a
+  the token of the workflow run creates checks that wait for the approval of a person.
+  The secret only moves the branch. The commit itself is created through the API with
+  the token of the workflow run, because GitHub then signs it, so every caller
+  grants `contents: write`. Without the secret the workflow only reports. Re-derive per-file, since a
   plain `grep -rl "^\s*secrets:"` also matches a caller job's `secrets:` block that
   PASSES a value into such a workflow — a different YAML shape for a different
   purpose, e.g. `issue-labels.yml`'s own caller job — rather than a reusable
