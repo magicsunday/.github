@@ -280,8 +280,22 @@ jobs:
                   # directory, with a plain name. That directory also holds the
                   # sources, and a changed source would pass the next run and
                   # be merged.
-                  git apply --index "${PATCH_DIR}/bundle.patch"
-                  git diff --cached --raw --no-abbrev --no-renames -z > "$RUNNER_TEMP/changes"
+                  #
+                  # The messages of git can hold text of the patch, and the
+                  # runner reads a line that starts with `::` as a command, so
+                  # a fixed message takes their place until the check is done.
+                  # The index is a separate file and the working tree stays as
+                  # it is, because the cleanup of the checkout action runs git
+                  # there again and prints its messages.
+                  export GIT_INDEX_FILE="$RUNNER_TEMP/index"
+                  git read-tree HEAD
+                  if ! {
+                      git apply --cached "${PATCH_DIR}/bundle.patch" &&
+                          git diff --cached --raw --no-abbrev --no-renames -z > "$RUNNER_TEMP/changes"
+                  } 2>/dev/null; then
+                      echo "::error::The rebuilt patch cannot be applied to the head commit or its changes cannot be listed, so it is not pushed."
+                      exit 1
+                  fi
                   unexpected=""
                   while IFS= read -r -d '' change && IFS= read -r -d '' path; do
                       read -r _ mode _ <<< "$change"

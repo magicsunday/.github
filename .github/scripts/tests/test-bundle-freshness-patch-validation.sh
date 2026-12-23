@@ -9,8 +9,8 @@
 # fails here instead of passing unseen:
 #   - the validation of the patch, in the step "Commit the rebuilt bundle and
 #     push it", from the comment on the untrusted patch to the comment that
-#     opens the commit identity. It applies the patch to the index and checks
-#     the result, so each case leaves the index clean again,
+#     opens the commit identity. It applies the patch to an index of its
+#     own and checks the result,
 #   - the check that the branch still is the head commit of the run, in the
 #     same step, from the remote line to the comment on the loop guard,
 #   - the loop guard, which refuses to push on top of the rebuild commit of
@@ -57,9 +57,10 @@ awk '/^# Hand the change to the push job/ {on = 1} /^echo "::error::The committe
 workflow_step_run "${WORKFLOW_FILE}" "Check that a push token is present" >"${WORK_DIR}/token-check.sh" 2>/dev/null || : >"${WORK_DIR}/token-check.sh"
 # The validation writes the list of changes that the creation of the commit reads.
 {
-    grep -E '^git diff .*/changes"$' "${WORK_DIR}/validation.sh"
+    grep -E '^ *git diff .*/changes"$' "${WORK_DIR}/validation.sh"
     awk '/^# The commit is made as/ {on = 1} on' "${WORK_DIR}/push-step.sh"
 } >"${WORK_DIR}/commit.sh"
+cat "${WORK_DIR}/validation.sh" <(awk '/^# The commit is made as/ {on = 1} on' "${WORK_DIR}/push-step.sh") >"${WORK_DIR}/validation-and-commit.sh"
 assert_nonempty "$(cat "${WORK_DIR}/commit.sh")" "commit creation cut from the step"
 assert_nonempty "$(cat "${WORK_DIR}/validation.sh")" "validation cut from the step"
 assert_nonempty "$(cat "${WORK_DIR}/moved-check.sh")" "branch check cut from the step"
@@ -93,12 +94,14 @@ make_patch() {
     reset_tree
 }
 
-# Runs the validation on one patch, leaving rc and output for the asserts.
+# Runs the validation on one patch, leaving rc, output and the changes that stay
+# in the checkout for the asserts.
 validate() {
     output="$(
         BUNDLE_DIR="${2:-resources/js}" RUNNER_TEMP="${WORK_DIR}" bash -c "set -euo pipefail; $(sed "s#\${PATCH_DIR}/bundle.patch#${WORK_DIR}/$1.patch#" "${WORK_DIR}/validation.sh")" 2>&1
     )"
     rc=$?
+    leftover="$(git status --porcelain)"
     reset_tree
 }
 
@@ -115,6 +118,61 @@ for built_file in fan-chart-3.9.3-dev.min.js Fan_Chart.min.js; do
     validate name
     assert_eq "name of a built file, ${built_file}: accepted" "0" "${rc}"
 done
+
+# A whitespace error makes git print the line of the patch. The patch is
+# untrusted, so its text stays out of the log.
+echo '::notice::from the patch ' >resources/js/main.min.js
+make_patch whitespace --no-renames
+validate whitespace
+assert_eq "change with trailing whitespace: accepted" "0" "${rc}"
+assert_eq "change with trailing whitespace: no line of the patch in the log" "" "${output}"
+
+# A patch that does not apply makes git print the name from the patch. An
+# escaped newline in the name puts the rest of it at the start of a log line.
+cat >"${WORK_DIR}/unapplicable.patch" <<'PATCH'
+diff --git "a/x\n::notice::from the name" "b/x\n::notice::from the name"
+--- "a/x\n::notice::from the name"
++++ "b/x\n::notice::from the name"
+@@ -1 +1 @@
+-one
++two
+PATCH
+validate unapplicable
+assert_eq "patch that does not apply: refused" "1" "${rc}"
+assert_eq "patch that does not apply: only the fixed message in the log" "::error::The rebuilt patch cannot be applied to the head commit or its changes cannot be listed, so it is not pushed." "${output}"
+
+# A patch that applies can add settings that git reads afterwards. Git prints an
+# invalid value of them, here one with an escaped newline.
+cat >"${WORK_DIR}/settings.patch" <<'PATCH'
+diff --git a/.gitmodules b/.gitmodules
+new file mode 100644
+--- /dev/null
++++ b/.gitmodules
+@@ -0,0 +1,4 @@
++[submodule "s"]
++	path = sub
++	url = https://example.invalid/s
++	ignore = "x\n::notice::from the settings"
+diff --git a/sub b/sub
+new file mode 160000
+--- /dev/null
++++ b/sub
+@@ -0,0 +1 @@
++Subproject commit 1111111111111111111111111111111111111111
+PATCH
+validate settings
+assert_eq "patch with an invalid git setting: refused" "1" "${rc}"
+assert_eq "patch with an invalid git setting: only the fixed message in the log" "::error::The rebuilt patch changes something other than built files of the bundle directory, so it is not pushed." "${output}"
+assert_eq "patch with an invalid git setting: nothing of it stays in the checkout" "" "${leftover}"
+
+# A list of changes that cannot be written reads as empty, and an empty list
+# would pass the check of the paths.
+rm -f "${WORK_DIR}/changes"
+mkdir "${WORK_DIR}/changes"
+validate good
+rmdir "${WORK_DIR}/changes"
+assert_eq "list of changes that cannot be written: refused" "1" "${rc}"
+assert_eq "list of changes that cannot be written: only the fixed message in the log" "::error::The rebuilt patch cannot be applied to the head commit or its changes cannot be listed, so it is not pushed." "${output}"
 
 # An executable regular file is a regular file, and a bundle-dir with a
 # trailing slash names the same directory.
@@ -450,7 +508,7 @@ if kind == "blobs":
         content = base64.b64decode(content)
     answer(git("hash-object", "-w", "--stdin", stdin=content))
 elif kind == "trees":
-    env = dict(os.environ, GIT_INDEX_FILE=os.path.join(log, "index"))
+    env = dict(os.environ, GIT_INDEX_FILE=os.path.join(log, "stub-index"))
     git("read-tree", body["base_tree"], env=env)
     for entry in body["tree"]:
         if os.environ.get("GH_STUB_DROP") == entry["path"]:
@@ -469,15 +527,17 @@ STUB
 chmod +x "${WORK_DIR}/gh-shim/gh"
 
 # Runs the commit creation on the staged state. The first argument names a path
-# that the created tree drops, the second a kind of call that fails.
+# that the created tree drops, the second a kind of call that fails and the third
+# another script to run.
 run_commit() {
     command rm -rf "${WORK_DIR}/gh-log"
     mkdir -p "${WORK_DIR}/gh-log"
     output="$(
         env "PATH=${WORK_DIR}/gh-shim:${PATH}" "GH_STUB_DIR=${WORK_DIR}/gh-log" "GH_STUB_DROP=${1:-}" "GH_STUB_FAIL=${2:-}" \
+            BUNDLE_DIR=resources/js "PATCH_DIR=${WORK_DIR}/patch" \
             GH_TOKEN=run-token TOKEN=push-token REPOSITORY=owner/repo HEAD_REF=renovate/a#b \
             "HEAD_SHA=$(git rev-parse HEAD)" "RUNNER_TEMP=${WORK_DIR}/gh-log" \
-            bash -c "set -euo pipefail; $(cat "${WORK_DIR}/commit.sh")" 2>&1
+            bash -c "set -euo pipefail; $(cat "${WORK_DIR}/${3:-commit.sh}")" 2>&1
     )"
     rc=$?
 }
@@ -520,6 +580,20 @@ done
 run_commit "" refs
 assert_eq "refused move of the branch: the step fails" "1" "${rc}"
 reset_tree
+
+# The validation applies the patch to an index of its own, and the commit has to
+# be compared with that one, so both parts run in one shell here.
+echo joined >resources/js/main.min.js
+git rm -q resources/js/gone.min.js
+git add -A
+expected_tree="$(git write-tree)"
+make_patch joined --no-renames
+mkdir -p "${WORK_DIR}/patch"
+cp "${WORK_DIR}/joined.patch" "${WORK_DIR}/patch/bundle.patch"
+run_commit "" "" validation-and-commit.sh
+assert_eq "validation and commit in one run: ends successfully" "0" "${rc}"
+new_commit="$(sed -n 's/^sha=//p' "${WORK_DIR}/gh-log/ref")"
+assert_eq "validation and commit in one run: the commit holds exactly the change of the patch" "${expected_tree}" "$(git rev-parse "${new_commit}^{tree}")"
 
 # The push job names the secret and ends without a push when it is empty. The
 # step writes its result to the output file that the later steps test.
