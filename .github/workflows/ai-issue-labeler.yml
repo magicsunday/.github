@@ -283,16 +283,11 @@ jobs:
                   fi
 
                   labels_payload=$(build_labels_payload "$(printf '%s\n' "${selected_labels[@]}")")
-                  # Deliberately NOT routed through warn_and_skip: a failure
-                  # here is far more likely a standing misconfiguration (the
-                  # caller forgot `issues: write`, a broken GH_TOKEN) than
-                  # the label set actually changing mid-run, and
-                  # warn_and_skip cannot tell those apart from the API's
-                  # error text without depending on its exact wording.
-                  # Failing the job here is the safer default - a rare
-                  # TOCTOU race surfaces as one visible failure instead of
-                  # every misconfigured caller silently never getting
-                  # labels applied.
+                  # Deliberately NOT routed through warn_and_skip: the error
+                  # text of the API does not reliably tell a write that is
+                  # always refused from a label set that changed mid-run. A
+                  # failed job shows both, while a warning could leave every
+                  # issue unlabeled without anyone noticing.
                   gh api "repos/${REPO}/issues/${ISSUE_NUMBER}/labels" -X POST --input - <<<"$labels_payload" > /dev/null
                   applied_labels_log=$(neutralize_command_markers "${selected_labels[*]}")
                   echo "Applied labels to issue #${ISSUE_NUMBER}: ${applied_labels_log}"

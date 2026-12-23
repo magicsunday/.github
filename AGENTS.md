@@ -30,7 +30,9 @@ The public profile page at `github.com/magicsunday` is **not** rendered from her
   the **calling job's `permissions:`** when it declares one — a job-level block
   replaces the caller's top-level block rather than merging with it — otherwise the
   caller's top-level block, otherwise the repository default. A job-level grant inside the reusable
-  workflow does not survive the move. When you add a scope a workflow needs, note it as
+  workflow does not survive the move. A caller that grants less than a called job asks
+  for gets a startup failure, so raise the callers before the workflow. When you add a
+  scope a workflow needs, note it as
   a *caller* requirement in that workflow's own header comment (as the existing
   workflows do) — do not assume the job-level grant is enough.
 - **The `needs` list of `all-security-checks` names every other job of its caller.**

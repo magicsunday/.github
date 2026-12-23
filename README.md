@@ -14,7 +14,7 @@ Every workflow is called with the `@main` ref, and the shared Renovate preset
 (`renovate-config.json`) leaves these calls unpinned, while every other GitHub
 Action keeps its digest pin. **The calling job must grant the
 permissions listed here**: a reusable workflow's token is capped by the caller's
-ceiling, so a missing permission does not fail the lint — it fails at runtime.
+ceiling, so a missing permission shows when the run starts and not in the lint.
 
 The permission column is the **complete** block to put on the calling job — a
 job-level block replaces the caller's top-level one instead of merging with it,
