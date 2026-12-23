@@ -277,18 +277,19 @@ jobs:
                   # file or as a deletion, which also covers a rename, a symlink
                   # and a submodule, in every spelling the patch format allows.
                   # Every path must be a built file directly in the bundle
-                  # directory. That directory also holds the sources, and a
-                  # changed source would pass the next run and be merged.
+                  # directory, with a plain name. That directory also holds the
+                  # sources, and a changed source would pass the next run and
+                  # be merged.
                   git apply --index "${PATCH_DIR}/bundle.patch"
-                  unexpected=$(git diff --cached --raw --no-renames -z | tr '\0' '\n' | awk -v dir="${BUNDLE_DIR%/}/" '
-                      NR % 2 == 1 {
-                          if ($2 !~ /^(000000|100644|100755)$/) {
-                              print "mode " $2
-                          }
-                          next
-                      }
-                      substr($0, 1, length(dir)) != dir || substr($0, length(dir) + 1) !~ /^[^\/]+[.]min[.]js$/ { print "path " $0 }
-                  ')
+                  git diff --cached --raw --no-abbrev --no-renames -z > "$RUNNER_TEMP/changes"
+                  unexpected=""
+                  while IFS= read -r -d '' change && IFS= read -r -d '' path; do
+                      read -r _ mode _ <<< "$change"
+                      name=${path#"${BUNDLE_DIR%/}/"}
+                      if ! [[ "$mode" =~ ^(000000|100644|100755)$ && "$name" != "$path" && "$name" =~ ^[A-Za-z0-9._-]+[.]min[.]js$ ]]; then
+                          unexpected=yes
+                      fi
+                  done < "$RUNNER_TEMP/changes"
                   if [ -n "$unexpected" ]; then
                       echo "::error::The rebuilt patch changes something other than built files of the bundle directory, so it is not pushed."
                       exit 1
@@ -300,7 +301,6 @@ jobs:
                   # a bot when the request names no author, committer or
                   # signature. A commit made with git here carries no signature
                   # and blocks the pull request where signed commits are required.
-                  git diff --cached --raw --no-abbrev --no-renames -z > "$RUNNER_TEMP/changes"
                   while IFS= read -r -d '' change && IFS= read -r -d '' path; do
                       read -r _ mode _ object _ <<< "$change"
                       if [ "$mode" = "000000" ]; then

@@ -55,7 +55,11 @@ awk '/^# A rebuild that never converges/ {on = 1} /^# The build ran package scri
 awk '/^# Hand the change to the push job/ {on = 1} /^echo "::error::The committed/ {on = 0} on' "${WORK_DIR}/build-step.sh" >"${WORK_DIR}/handover.sh"
 # A workflow without this step must fail an assertion below and not stop the test here.
 workflow_step_run "${WORKFLOW_FILE}" "Check that a push token is present" >"${WORK_DIR}/token-check.sh" 2>/dev/null || : >"${WORK_DIR}/token-check.sh"
-awk '/^# The commit is made as/ {on = 1} on' "${WORK_DIR}/push-step.sh" >"${WORK_DIR}/commit.sh"
+# The validation writes the list of changes that the creation of the commit reads.
+{
+    grep -E '^git diff .*/changes"$' "${WORK_DIR}/validation.sh"
+    awk '/^# The commit is made as/ {on = 1} on' "${WORK_DIR}/push-step.sh"
+} >"${WORK_DIR}/commit.sh"
 assert_nonempty "$(cat "${WORK_DIR}/commit.sh")" "commit creation cut from the step"
 assert_nonempty "$(cat "${WORK_DIR}/validation.sh")" "validation cut from the step"
 assert_nonempty "$(cat "${WORK_DIR}/moved-check.sh")" "branch check cut from the step"
@@ -92,7 +96,7 @@ make_patch() {
 # Runs the validation on one patch, leaving rc and output for the asserts.
 validate() {
     output="$(
-        BUNDLE_DIR="${2:-resources/js}" bash -c "set -euo pipefail; $(sed "s#\${PATCH_DIR}/bundle.patch#${WORK_DIR}/$1.patch#" "${WORK_DIR}/validation.sh")" 2>&1
+        BUNDLE_DIR="${2:-resources/js}" RUNNER_TEMP="${WORK_DIR}" bash -c "set -euo pipefail; $(sed "s#\${PATCH_DIR}/bundle.patch#${WORK_DIR}/$1.patch#" "${WORK_DIR}/validation.sh")" 2>&1
     )"
     rc=$?
     reset_tree
@@ -135,25 +139,35 @@ validate outside
 assert_eq "path outside the bundle directory: refused" "1" "${rc}"
 assert_contains "path outside: names the reason" "${output}" "other than built files of the bundle directory"
 
-# The name after the directory is that of a built file, so only the test of the
-# directory refuses this path.
-mkdir -p resources/ts
-echo x >resources/ts/main.min.js
-make_patch same-length --no-renames
-validate same-length
-assert_eq "built file name in another directory: refused" "1" "${rc}"
-assert_contains "built file name in another directory: names the reason" "${output}" "other than built files of the bundle directory"
+# The whole path is the name of a built file, so only the test of the directory
+# refuses it.
+echo x >main.min.js
+make_patch root --no-renames
+validate root
+assert_eq "built file name in the root directory: refused" "1" "${rc}"
+assert_contains "built file name in the root directory: names the reason" "${output}" "other than built files of the bundle directory"
 
 # The bundle directory of a caller also holds the sources that the bundle is
 # built from. A package script can change them, and the next run would build
 # from the changed source and pass.
-for source_file in resources/js/modules/chart.js resources/js/modules/chart.min.js resources/js/world-map.geojson resources/js/main.min.js.txt; do
+for source_file in resources/js/modules/chart.js resources/js/modules/chart.min.js resources/js/admin.js resources/js/world-map.geojson resources/js/main.min.js.txt; do
     mkdir -p "$(dirname "${source_file}")"
     echo x >"${source_file}"
     make_patch source --no-renames
     validate source
     assert_eq "file that is no built file of the bundle, ${source_file}: refused" "1" "${rc}"
     assert_contains "${source_file}: names the reason" "${output}" "other than built files of the bundle directory"
+done
+
+# A newline in a name must not split the record, or the part after it is read as
+# the next record and hides the real name.
+for source_file in $'resources/js/a.min.js\nx 100644 /evil.php' $'resources/js/a.min.js\nx 100644 evil.php' $'resources/js/a\nb.min.js'; do
+    mkdir -p "$(dirname "${source_file}")"
+    echo x >"${source_file}"
+    make_patch newline --no-renames
+    validate newline
+    assert_eq "name with a newline, ${source_file@Q}: refused" "1" "${rc}"
+    assert_contains "${source_file@Q}: names the reason" "${output}" "other than built files of the bundle directory"
 done
 
 mkdir -p .github/workflows
@@ -271,7 +285,7 @@ assert_eq "bot pull request, change also outside: not handed over" "" "${handed_
 assert_eq "change also outside: no patch written" "no" "${patch_written}"
 reset_tree
 
-for source_file in resources/js/modules/chart.js resources/js/modules/chart.min.js resources/js/world-map.geojson; do
+for source_file in resources/js/modules/chart.js resources/js/modules/chart.min.js resources/js/admin.js resources/js/world-map.geojson; do
     echo two >resources/js/main.min.js
     mkdir -p "$(dirname "${source_file}")"
     echo x >"${source_file}"
@@ -399,7 +413,10 @@ if kind == "refs":
     sys.exit(0)
 body = json.load(sys.stdin) if "--input -" in " ".join(arguments) else {}
 if kind == "blobs":
-    answer(git("hash-object", "-w", "--stdin", stdin=base64.b64decode(body["content"])))
+    content = body["content"].encode()
+    if body.get("encoding") == "base64":
+        content = base64.b64decode(content)
+    answer(git("hash-object", "-w", "--stdin", stdin=content))
 elif kind == "trees":
     env = dict(os.environ, GIT_INDEX_FILE=os.path.join(log, "index"))
     git("read-tree", body["base_tree"], env=env)
