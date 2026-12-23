@@ -95,13 +95,20 @@ The public profile page at `github.com/magicsunday` is **not** rendered from her
   different architecture (e.g. Apple Silicon) resolves different wheels/hashes
   than the runner installs and `--only-binary=:all:` then fails the install rather
   than silently degrading:
-  `docker run --rm --platform linux/amd64 -v "$PWD/.github/requirements:/work" -w /work python:3.14 bash -c "pip install pip-tools==7.6.2 && pip-compile --allow-unsafe --generate-hashes --output-file=<name>.txt <name>.in"`
+  `docker run --rm --platform linux/amd64 -v "$PWD/.github/requirements:/work" -w /work python:3.14 bash -c "pip install --only-binary=:all: --require-hashes -r pip-tools.txt && pip-compile --allow-unsafe --generate-hashes --output-file=<name>.txt <name>.in"`
   (run from the repo root — the mount source is relative to the caller's `$PWD`).
   Pinning the `pip-tools` version too avoids tool-version-driven hash churn
   between two regenerations of the same `.in`, so a genuine dependency change
   doesn't hide inside noise from an unrelated `pip-tools` bump — it does not by
   itself guarantee byte-identical output across time, since pip-compile still
   resolves transitive versions against whatever the live index currently serves.
+  When the compile ends in `ResolutionImpossible` because the committed `.txt` holds
+  pins that the bumped tool no longer allows, add `--upgrade-package <package>` to the
+  `pip-compile` call for each package whose pin is in the way. The error output may
+  not name all of them, so include the related packages of the `.txt` as well. Read
+  the diff of the `.txt` afterwards for version changes of any other package.
+  For a bump of `pip-tools` itself, compile `pip-tools.txt` first and run that compile
+  a second time, because the first run still uses the old version.
   Verify the result installs before committing, in the same container so the
   platform and Python version actually match what CI installs against (run
   from the repo root, same as the regenerate command above):
