@@ -126,13 +126,15 @@ check true custom.regex digest "${TOOLING_IMAGE}" docker "a digest of the toolin
 check true custom.regex patch "${TOOLING_IMAGE}" docker "a patch update of the tooling image in a workflow file"
 check false custom.regex major "${TOOLING_IMAGE}" docker "a major update of the tooling image in a workflow file"
 
-# The tooling image stays manual in the repository of the shared workflows, whatever
-# the update type below a major one and whichever manager reads the pin.
+# The repository of the shared workflows follows the same rules for the tooling image,
+# whichever manager reads the pin.
 for shared_manager in docker custom.regex; do
     for shared_update in digest pinDigest patch minor; do
-        assert_eq "a ${shared_update} update of the tooling image read by ${shared_manager} in the shared workflow repository: merged by Renovate is false" false \
+        assert_eq "a ${shared_update} update of the tooling image read by ${shared_manager} in the shared workflow repository: merged by Renovate is true" true \
             "$(verdict "${PRESET}" "${shared_manager}" "${shared_update}" "${TOOLING_IMAGE}" docker "magicsunday/.github")"
     done
+    assert_eq "a major update of the tooling image read by ${shared_manager} in the shared workflow repository: merged by Renovate is false" false \
+        "$(verdict "${PRESET}" "${shared_manager}" major "${TOOLING_IMAGE}" docker "magicsunday/.github")"
 done
 
 # The weekly lock file refresh has its own switch, which the closures of pip follow
