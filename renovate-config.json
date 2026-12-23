@@ -198,7 +198,7 @@
             "groupName": "tooling-image"
         },
         {
-            "description": "A new digest of the tooling image merges by itself once the required checks pass. The catalogue checks run with the new image where the consumer passes the pinned image as the node-image input of the shared i18n workflow and switches on its pipeline check. Where the consumer passes the push token to the bundle check and keeps its default bot login, that check does not guard against a changed image on a pull request of Renovate, because the bundle job commits the rebuilt files to that branch, provided they all lie inside the bundle directory. In magicsunday/.github no check runs the image, and its default there reaches only the callers that pass no image of their own. A major update of the tag stays with a human.",
+            "description": "A new digest of the tooling image merges by itself once the required checks pass. The catalogue checks run with the new image where the consumer passes the pinned image as the node-image input of the shared i18n workflow and switches on its pipeline check. Where the consumer passes the push token to the bundle check and keeps its default bot login, that check does not guard against a changed image on a pull request of Renovate, because the bundle job commits the rebuilt files to that branch, provided the rebuild changes nothing but the `*.min.js` files directly in the bundle directory. In magicsunday/.github no check runs the image, and its default there reaches only the callers that pass no image of their own. A major update of the tag stays with a human.",
             "matchDatasources": [
                 "docker"
             ],
