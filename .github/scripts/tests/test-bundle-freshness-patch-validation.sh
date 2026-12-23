@@ -158,7 +158,7 @@ assert_contains "built file name in the root directory: names the reason" "${out
 # The bundle directory of a caller also holds the sources that the bundle is
 # built from. A package script can change them, and the next run would build
 # from the changed source and pass.
-for source_file in resources/js/modules/chart.js resources/js/modules/chart.min.js resources/js/admin.js resources/js/world-map.geojson resources/js/main.min.js.txt resources/js/.min.js resources/js/main.min-js 'resources/js/main.min.js ' resources/js-evil.min.js; do
+for source_file in resources/js/modules/chart.js resources/js/modules/chart.min.js resources/js/admin.js resources/js/world-map.geojson resources/js/main.min.js.txt resources/js/.min.js resources/js/main.min-js 'resources/js/main.min.js ' resources/js-evil.min.js other/resources/js/main.min.js; do
     mkdir -p "$(dirname "${source_file}")"
     echo x >"${source_file}"
     make_patch source --no-renames
@@ -463,7 +463,8 @@ elif kind == "trees":
 elif kind == "commits":
     with open(os.path.join(log, "commit.json"), "w", encoding="utf-8") as commit:
         json.dump(body, commit)
-    answer(git("commit-tree", body["tree"], "-p", body["parents"][0], "-m", body["message"]))
+    parents = [argument for parent in body["parents"] for argument in ("-p", parent)]
+    answer(git("commit-tree", body["tree"], *parents, "-m", body["message"]))
 STUB
 chmod +x "${WORK_DIR}/gh-shim/gh"
 
@@ -574,12 +575,15 @@ for step in jobs["push-rebuild"]["steps"]:
         print("SECRET " + step["name"])
 push_env = [s for s in jobs["push-rebuild"]["steps"] if s.get("name") == "Commit the rebuilt bundle and push it"][0]["env"]
 print("TOKENS " + push_env["GH_TOKEN"] + push_env["TOKEN"])
+checkout = [s for s in jobs["push-rebuild"]["steps"] if s.get("name") == "Checkout the pull request head"][0]["with"]
+print("CHECKOUT " + checkout["ref"] + " " + repr(checkout["persist-credentials"]))
+print("HEAD " + push_env["HEAD_SHA"] + push_env["HEAD_REF"])
 print("PERMISSIONS " + repr(jobs["bundle-freshness"]["permissions"]) + repr(jobs["push-rebuild"]["permissions"]))
 upload = [s for s in jobs["bundle-freshness"]["steps"] if s.get("name") == "Keep the patch for the push job"][0]
 print("UPLOAD_OVERWRITES" if upload["with"].get("overwrite") is True else "UPLOAD_KEEPS")
 PY
 )"
-assert_eq "every later step of the push job depends on the token check, the build job names no secret, the checkout does without it, the token of the run creates the commit, only the push job may write and the patch upload overwrites on a re-run" \
-    "$(printf "GATED\nGATED\nGATED\nBUILD_CLEAN\nSECRET Check that a push token is present\nSECRET Commit the rebuilt bundle and push it\nTOKENS \${{ github.token }}\${{ secrets.push_token }}\nPERMISSIONS {'contents': 'read'}{'contents': 'write'}\nUPLOAD_OVERWRITES")" "${dependencies}"
+assert_eq "every later step of the push job depends on the token check, the build job names no secret, the checkout does without it, the token of the run creates the commit, the commit is built on the checked out head of the pull request, only the push job may write and the patch upload overwrites on a re-run" \
+    "$(printf "GATED\nGATED\nGATED\nBUILD_CLEAN\nSECRET Check that a push token is present\nSECRET Commit the rebuilt bundle and push it\nTOKENS \${{ github.token }}\${{ secrets.push_token }}\nCHECKOUT \${{ github.event.pull_request.head.sha }} False\nHEAD \${{ github.event.pull_request.head.sha }}\${{ github.event.pull_request.head.ref }}\nPERMISSIONS {'contents': 'read'}{'contents': 'write'}\nUPLOAD_OVERWRITES")" "${dependencies}"
 
 report_and_exit "bundle freshness push tests"
